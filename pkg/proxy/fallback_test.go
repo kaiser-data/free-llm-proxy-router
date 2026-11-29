@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -647,5 +648,58 @@ func TestFallbackChain_HFLoadingWaitHonoursContext(t *testing.T) {
 	fc.Execute(ctx, Request{Messages: []map[string]any{{"role": "user", "content": "hi"}}})
 	if took := time.Since(start); took > 2*time.Second {
 		t.Errorf("Execute took %s after the context ended; the wait ignores ctx", took.Round(time.Millisecond))
+	}
+}
+
+// max_attempts: 0 walks every ranked provider; a negative value falls back
+// to the default of 5; a positive value caps the walk.
+func TestFallbackChain_MaxAttempts(t *testing.T) {
+	const providers = 8 // more than the default cap, so 0 must go past it
+	for _, tc := range []struct {
+		name      string
+		max       int
+		wantCalls int32
+		wantOK    bool
+	}{
+		{"zero is unlimited", 0, providers, true},
+		{"negative uses default 5", -1, 5, false},
+		{"positive caps", 3, 3, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				var body map[string]any
+				json.NewDecoder(r.Body).Decode(&body)
+				if body["model"] == "last" {
+					io.WriteString(w, okBody)
+					return
+				}
+				http.Error(w, `{"error":{"message":"unavailable"}}`, http.StatusServiceUnavailable)
+			}))
+			defer srv.Close()
+
+			fc, _, _ := newTestChain(srv.URL, "p0", "m")
+			fc.Cfg.Fallback.MaxAttempts = tc.max
+			var ranked listStrategy
+			fc.Cfg.Providers = nil
+			for i := 0; i < providers; i++ {
+				id, model := fmt.Sprintf("p%d", i), "m"
+				if i == providers-1 {
+					model = "last"
+				}
+				fc.Cfg.Providers = append(fc.Cfg.Providers, config.ProviderConfig{ID: id, BaseURL: srv.URL, Enabled: true})
+				ranked = append(ranked, strategy.RankedEntry{ProviderID: id, ModelID: model})
+			}
+			fc.Strategy = ranked
+
+			_, err := fc.Execute(context.Background(), hiReq())
+			if (err == nil) != tc.wantOK {
+				t.Fatalf("err = %v, want success %v", err, tc.wantOK)
+			}
+			if n := calls.Load(); n != tc.wantCalls {
+				t.Errorf("upstream calls = %d, want %d", n, tc.wantCalls)
+			}
+		})
 	}
 }
