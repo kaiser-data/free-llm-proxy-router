@@ -17,16 +17,7 @@ import (
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/scan"
 )
 
-// stateFilePath returns the path to a state file, checking the new location
-// first, then falling back to the legacy ~/.free-llm-proxy-router location.
-func stateFilePath(filename string) string {
-	newPath := filepath.Join(config.NewConfigDir(), filename)
-	if _, err := os.Stat(newPath); err == nil {
-		return newPath
-	}
-	oldPath := filepath.Join(config.OldConfigDir(), filename)
-	return oldPath
-}
+
 
 var (
 	cfgFile     string
@@ -34,7 +25,9 @@ var (
 )
 
 // loadConfig loads the config and applies the --catalog override.
-// If the configured catalog path doesn't exist, check the legacy location.
+// If the configured catalog path is the default one and doesn't exist,
+// check the legacy location (for migration). Explicit --catalog paths
+// and non-default config paths are used as-is.
 func loadConfig() (*config.Config, error) {
 	cfg, err := config.Load(cfgFile)
 	if err != nil {
@@ -43,12 +36,16 @@ func loadConfig() (*config.Config, error) {
 	if catalogPath != "" {
 		cfg.Catalog.Path = catalogPath
 	}
-	// Fallback to legacy catalog location if new one doesn't exist.
-	if expanded := config.ExpandHome(cfg.Catalog.Path); !config.FileExists(expanded) {
-		legacyPath := filepath.Join(config.OldConfigDir(), "catalog.json")
-		if config.FileExists(legacyPath) {
-			cfg.Catalog.Path = legacyPath
-			log.Printf("catalog: using legacy catalog at %s", legacyPath)
+	// Only apply legacy fallback for the default catalog path.
+	// If user explicitly set catalog.path in config or via --catalog, respect it.
+	isDefaultPath := cfg.Catalog.Path == config.DefaultCatalogPath()
+	if isDefaultPath {
+		if expanded := config.ExpandHome(cfg.Catalog.Path); !config.FileExists(expanded) {
+			legacyPath := filepath.Join(config.OldConfigDir(), "catalog.json")
+			if config.FileExists(legacyPath) {
+				cfg.Catalog.Path = legacyPath
+				log.Printf("catalog: using legacy catalog at %s", legacyPath)
+			}
 		}
 	}
 	return cfg, nil

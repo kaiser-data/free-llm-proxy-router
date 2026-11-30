@@ -306,16 +306,32 @@ func OldConfigDir() string {
 }
 
 // NewConfigDir returns the current config directory, respecting XDG_CONFIG_HOME.
-// On Linux: $XDG_CONFIG_HOME/free-llm-proxy-router (default ~/.config/free-llm-proxy-router)
-// On macOS: ~/Library/Application Support/free-llm-proxy-router
-// On Windows: %APPDATA%/free-llm-proxy-router
+// On all platforms: $XDG_CONFIG_HOME/free-llm-proxy-router if set, otherwise ~/.config/free-llm-proxy-router.
+// This matches the setup.sh and cron-refresh.sh scripts.
 func NewConfigDir() string {
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		// Fallback to the old hardcoded path if UserConfigDir fails
-		return expandHome("~/.config/free-llm-proxy-router")
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+		return filepath.Join(xdg, "free-llm-proxy-router")
 	}
-	return filepath.Join(configDir, "free-llm-proxy-router")
+	return expandHome("~/.config/free-llm-proxy-router")
+}
+
+// StateFilePath returns the path to a state file (usage.json, reliability.json, etc.)
+// in the new config directory. It does NOT fall back to the legacy location;
+// writers always write to the new location. Readers that need fallback should
+// check the legacy location themselves.
+func StateFilePath(filename string) string {
+	return filepath.Join(NewConfigDir(), filename)
+}
+
+// DefaultCatalogPath returns the default catalog path used by setDefaults.
+// This is useful for checking whether a configured path is the default one.
+func DefaultCatalogPath() string {
+	return filepath.Join(NewConfigDir(), "catalog.json")
+}
+
+// DefaultEnrichedPath returns the default enriched catalog path used by setDefaults.
+func DefaultEnrichedPath() string {
+	return filepath.Join(NewConfigDir(), "enriched.json")
 }
 
 // checkLegacyConfig logs a one-time hint if only the legacy config directory exists.

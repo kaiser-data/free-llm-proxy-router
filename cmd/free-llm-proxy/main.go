@@ -24,16 +24,7 @@ import (
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/strategy"
 )
 
-// stateFilePath returns the path to a state file, checking the new location
-// first, then falling back to the legacy ~/.free-llm-proxy-router location.
-func stateFilePath(filename string) string {
-	newPath := filepath.Join(config.NewConfigDir(), filename)
-	if _, err := os.Stat(newPath); err == nil {
-		return newPath
-	}
-	oldPath := filepath.Join(config.OldConfigDir(), filename)
-	return oldPath
-}
+
 
 var (
 	cfgFile  string
@@ -81,13 +72,17 @@ func runProxy(cmd *cobra.Command, args []string) error {
 	}
 
 	// Load model catalog (bundled catalog.json until the first scan writes cfg.Catalog.Path).
-	// If the configured path doesn't exist, check the legacy location.
+	// If the configured path is the default one and doesn't exist, check the legacy location.
+	// Explicit catalog.path in config is respected as-is.
 	catPath := cfg.Catalog.Path
-	if expanded := config.ExpandHome(catPath); !config.FileExists(expanded) {
-		legacyPath := filepath.Join(config.OldConfigDir(), "catalog.json")
-		if config.FileExists(legacyPath) {
-			catPath = legacyPath
-			log.Printf("catalog: using legacy catalog at %s", legacyPath)
+	isDefaultPath := catPath == config.DefaultCatalogPath()
+	if isDefaultPath {
+		if expanded := config.ExpandHome(catPath); !config.FileExists(expanded) {
+			legacyPath := filepath.Join(config.OldConfigDir(), "catalog.json")
+			if config.FileExists(legacyPath) {
+				catPath = legacyPath
+				log.Printf("catalog: using legacy catalog at %s", legacyPath)
+			}
 		}
 	}
 	catPath = config.CatalogReadPath(catPath, cfgFile)
@@ -139,7 +134,7 @@ func runProxy(cmd *cobra.Command, args []string) error {
 	geminiTracker := ratelimit.NewGeminiTracker()
 
 	// Load persisted rate-limit usage
-	usagePath := stateFilePath("usage.json")
+	usagePath := config.StateFilePath("usage.json")
 	if usage, err := ratelimit.LoadUsage(usagePath); err != nil {
 		log.Printf("usage.json unreadable (starting fresh): %v", err)
 	} else {
@@ -149,7 +144,7 @@ func runProxy(cmd *cobra.Command, args []string) error {
 
 	// Set up reliability tracker
 	reliabilityTracker := reliability.New()
-	relPath := stateFilePath("reliability.json")
+	relPath := config.StateFilePath("reliability.json")
 	if err := reliability.Load(reliabilityTracker, relPath); err != nil {
 		log.Printf("reliability.json not found (starting fresh): %v", err)
 	}
@@ -231,8 +226,8 @@ func runProxy(cmd *cobra.Command, args []string) error {
 	// Persist daily usage and reliability stats periodically and on shutdown,
 	// so a crash or kill -9 loses at most a few minutes of quota tracking.
 	// Always write to the new location ($XDG_CONFIG_HOME/free-llm-proxy-router/).
-	newUsagePath := filepath.Join(config.NewConfigDir(), "usage.json")
-	newRelPath := filepath.Join(config.NewConfigDir(), "reliability.json")
+	newUsagePath := config.StateFilePath("usage.json")
+	newRelPath := config.StateFilePath("reliability.json")
 	saveState := func() {
 		usage := rateLimiter.Snapshot()
 		usage.Gemini = geminiTracker.Snapshot()
