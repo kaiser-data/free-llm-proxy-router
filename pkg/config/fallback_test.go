@@ -49,46 +49,6 @@ func TestLoad_UserConfigBeatsBundledExample(t *testing.T) {
 	}
 }
 
-func TestCatalogReadPath(t *testing.T) {
-	chdir(t, t.TempDir())
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	// Use XDG_CONFIG_HOME to control the config directory in tests
-	xdgConfig := filepath.Join(home, ".config")
-	t.Setenv("XDG_CONFIG_HOME", xdgConfig)
-	userPath := filepath.Join(xdgConfig, "free-llm-proxy-router", "catalog.json")
-
-	// Neither exists: configured path is returned unchanged.
-	if got := CatalogReadPath(userPath, ""); got != userPath {
-		t.Errorf("no catalogs: got %q, want %q", got, userPath)
-	}
-
-	// Only the bundled catalog exists: use it.
-	bundled := filepath.Join("configs", "catalog.json")
-	writeFile(t, bundled, "{}")
-	if got := CatalogReadPath(userPath, ""); got != bundled {
-		t.Errorf("bundled only: got %q, want %q", got, bundled)
-	}
-
-	// User catalog exists (after a scan): it wins over the bundled one.
-	writeFile(t, filepath.Join(xdgConfig, "free-llm-proxy-router", "catalog.json"), "{}")
-	if got := CatalogReadPath(userPath, ""); got != userPath {
-		t.Errorf("user catalog present: got %q, want %q", got, userPath)
-	}
-}
-
-<<<<<<< HEAD
-func TestConfigDirFallback(t *testing.T) {
-	// Test that config loading respects XDG_CONFIG_HOME and falls back to legacy.
-	chdir(t, t.TempDir())
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-
-	// Test 1: Only legacy config exists -> it is loaded
-	legacyDir := filepath.Join(home, ".free-llm-proxy-router")
-	writeFile(t, filepath.Join(legacyDir, "config.yaml"),
-		"proxy:\n  port: 7070\nproviders:\n  - id: groq\n    enabled: true\n")
-=======
 func TestLoad_LegacyConfigFallback(t *testing.T) {
 	// Only legacy config exists → it should be loaded
 	chdir(t, t.TempDir())
@@ -98,46 +58,11 @@ func TestLoad_LegacyConfigFallback(t *testing.T) {
 
 	writeFile(t, filepath.Join(home, ".free-llm-proxy-router", "config.yaml"),
 		"proxy:\n  port: 8081\nproviders:\n  - id: groq\n    enabled: true\n")
->>>>>>> b8888bd (test(config): cover XDG config legacy fallback)
 
 	cfg, err := Load("")
 	if err != nil {
 		t.Fatal(err)
 	}
-<<<<<<< HEAD
-	if cfg.Proxy.Port != 7070 {
-		t.Errorf("legacy only: port = %d, want 7070", cfg.Proxy.Port)
-	}
-
-	// Test 2: Both legacy and new config exist -> new one wins
-	xdgConfig := filepath.Join(home, ".config")
-	t.Setenv("XDG_CONFIG_HOME", xdgConfig)
-	newDir := filepath.Join(xdgConfig, "free-llm-proxy-router")
-	writeFile(t, filepath.Join(newDir, "config.yaml"),
-		"proxy:\n  port: 8080\nproviders:\n  - id: groq\n    enabled: true\n")
-
-	cfg, err = Load("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Proxy.Port != 8080 {
-		t.Errorf("both exist: port = %d, want 8080 (new wins)", cfg.Proxy.Port)
-	}
-
-	// Test 3: XDG_CONFIG_HOME set to custom location -> it is used
-	customXDG := filepath.Join(home, "custom-xdg")
-	t.Setenv("XDG_CONFIG_HOME", customXDG)
-	customDir := filepath.Join(customXDG, "free-llm-proxy-router")
-	writeFile(t, filepath.Join(customDir, "config.yaml"),
-		"proxy:\n  port: 9090\nproviders:\n  - id: groq\n    enabled: true\n")
-
-	cfg, err = Load("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Proxy.Port != 9090 {
-		t.Errorf("custom XDG: port = %d, want 9090", cfg.Proxy.Port)
-=======
 	if cfg.Proxy.Port != 8081 {
 		t.Errorf("port = %d, want 8081 from legacy config", cfg.Proxy.Port)
 	}
@@ -184,6 +109,34 @@ func TestLoad_XDGConfigHomeUsed(t *testing.T) {
 	}
 }
 
+func TestCatalogReadPath(t *testing.T) {
+	chdir(t, t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	// Use XDG_CONFIG_HOME to control the config directory in tests
+	xdgConfig := filepath.Join(home, ".config")
+	t.Setenv("XDG_CONFIG_HOME", xdgConfig)
+	userPath := filepath.Join(xdgConfig, "free-llm-proxy-router", "catalog.json")
+
+	// Neither exists: configured path is returned unchanged.
+	if got := CatalogReadPath(userPath, ""); got != userPath {
+		t.Errorf("no catalogs: got %q, want %q", got, userPath)
+	}
+
+	// Only the bundled catalog exists: use it.
+	bundled := filepath.Join("configs", "catalog.json")
+	writeFile(t, bundled, "{}")
+	if got := CatalogReadPath(userPath, ""); got != bundled {
+		t.Errorf("bundled only: got %q, want %q", got, bundled)
+	}
+
+	// User catalog exists (after a scan): it wins over the bundled one.
+	writeFile(t, filepath.Join(xdgConfig, "free-llm-proxy-router", "catalog.json"), "{}")
+	if got := CatalogReadPath(userPath, ""); got != userPath {
+		t.Errorf("user catalog present: got %q, want %q", got, userPath)
+	}
+}
+
 func TestCatalogReadPath_LegacyFallbackOnlyForDefault(t *testing.T) {
 	chdir(t, t.TempDir())
 	home := t.TempDir()
@@ -218,6 +171,5 @@ func TestFindDataFile_NewConfigDirFirst(t *testing.T) {
 	got := FindDataFile("families.yaml", "")
 	if got != filepath.Join(home, ".config", "free-llm-proxy-router", "families.yaml") {
 		t.Errorf("got %q, want new config dir path", got)
->>>>>>> b8888bd (test(config): cover XDG config legacy fallback)
 	}
 }
