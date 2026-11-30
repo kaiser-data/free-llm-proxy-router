@@ -47,7 +47,7 @@ func runBench(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
 	}
-	cat, err := catalog.Load(cfg.Catalog.Path)
+	cat, err := catalog.Load(config.CatalogReadPath(cfg.Catalog.Path, cfgFile))
 	if err != nil {
 		return fmt.Errorf("loading catalog: %w", err)
 	}

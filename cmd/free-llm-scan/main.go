@@ -51,6 +51,13 @@ func loadConfig() (*config.Config, error) {
 	return cfg, nil
 }
 
+// loadCatalogForRead loads the catalog for read operations (probe, refresh, export),
+// applying the legacy fallback only when the configured path is the default one.
+func loadCatalogForRead(cfg *config.Config) (*catalog.Catalog, error) {
+	readPath := config.CatalogReadPath(cfg.Catalog.Path, cfgFile)
+	return catalog.Load(readPath)
+}
+
 func main() {
 	root := &cobra.Command{
 		Use:   "free-llm-scan",
@@ -173,7 +180,7 @@ func probeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cat, err := catalog.Load(cfg.Catalog.Path)
+			cat, err := loadCatalogForRead(cfg)
 			if err != nil {
 				return fmt.Errorf("loading catalog: %w", err)
 			}
@@ -237,7 +244,7 @@ func refreshLLMCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cat, err := catalog.Load(cfg.Catalog.Path)
+			cat, err := loadCatalogForRead(cfg)
 			if err != nil {
 				return fmt.Errorf("loading catalog: %w", err)
 			}
@@ -286,7 +293,7 @@ func exportMDCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cat, err := catalog.Load(cfg.Catalog.Path)
+			cat, err := loadCatalogForRead(cfg)
 			if err != nil {
 				return fmt.Errorf("loading catalog: %w", err)
 			}

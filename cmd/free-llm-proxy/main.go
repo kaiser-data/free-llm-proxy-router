@@ -133,7 +133,7 @@ func runProxy(cmd *cobra.Command, args []string) error {
 	rateLimiter := ratelimit.NewGlobalTracker()
 	geminiTracker := ratelimit.NewGeminiTracker()
 
-	// Load persisted rate-limit usage
+	// Load persisted rate-limit usage (new location with legacy fallback)
 	usagePath := config.StateFilePath("usage.json")
 	if usage, err := ratelimit.LoadUsage(usagePath); err != nil {
 		log.Printf("usage.json unreadable (starting fresh): %v", err)
@@ -142,7 +142,7 @@ func runProxy(cmd *cobra.Command, args []string) error {
 		geminiTracker.Restore(usage.Gemini)
 	}
 
-	// Set up reliability tracker
+	// Set up reliability tracker (new location with legacy fallback)
 	reliabilityTracker := reliability.New()
 	relPath := config.StateFilePath("reliability.json")
 	if err := reliability.Load(reliabilityTracker, relPath); err != nil {
