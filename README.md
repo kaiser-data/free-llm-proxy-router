@@ -353,6 +353,7 @@ configs/            bundled config and the free-model catalog
 - **A stream that breaks after its first token cannot fall back.** The client already has part of the answer, so the stream ends with an SSE error event (`stream_interrupted`), never with a clean end that would look like a complete answer. Gemini is still buffered (its thought blocks are stripped from the full answer) and re-emitted as SSE.
 - **The catalog can lag a provider's change by up to a week.** Models that vanish are cooled down on the first 404 and skipped.
 - **Local quota tracking is best-effort.** The proxy honours the providers' rate-limit headers, but under heavy concurrency a provider may still send the occasional 429, which simply triggers the fallback.
+- **DNS pre-resolution at startup is best-effort.** The proxy resolves provider hostnames on config load/reload so the first request doesn't pay a cold lookup. However, **Go's resolver does not cache by default** — the warm-up only helps if your OS runs a caching resolver (systemd-resolved, mDNSResponder, nscd, etc.). On a bare Linux box or a minimal container without one, the first request still does a DNS lookup.
 
 ## Development
 
