@@ -377,6 +377,7 @@ configs/            bundled config and the free-model catalog
 - **The catalog can lag a provider's change by up to a week.** Models that vanish are cooled down on the first 404 and skipped.
 - **A provider that stalls before its first token costs `fallback.first_token_timeout`** (10 s in the example config) before the fallback starts, or its full `timeout` (15–30 s) when that is off and for non-streaming requests, which have no first token to watch. After that the model is cooled down and skipped. A free model that is merely queued longer than `first_token_timeout` is dropped the same way; raise it if that costs you answers. See [First-token timeout](docs/first-token-timeout.md).
 - **Local quota tracking is best-effort.** The proxy honours the providers' rate-limit headers, but under heavy concurrency a provider may still send the occasional 429, which simply triggers the fallback.
+- **DNS pre-resolution at startup is best-effort.** The proxy resolves provider hostnames on config load/reload so the first request doesn't pay a cold lookup. However, **Go's resolver does not cache by default** — the warm-up only helps if your OS runs a caching resolver (systemd-resolved, mDNSResponder, nscd, etc.). On a bare Linux box or a minimal container without one, the first request still does a DNS lookup.
 
 ## Development
 
