@@ -239,6 +239,44 @@ func TestChatCompletions_ProfileStreamOverrideChangesRouting(t *testing.T) {
 	}
 }
 
+// DNS pre-resolution: a bad hostname on reload is logged and never blocks.
+func TestUpdateConfig_BadHostnameDoesNotBlock(t *testing.T) {
+	s := newTestServer("http://127.0.0.1:1", 0)
+
+	// A config with a host that cannot resolve — UpdateConfig must not return
+	// an error and must not block waiting for DNS.
+	badCfg := &config.Config{
+		Providers: []config.ProviderConfig{
+			{ID: "bad", BaseURL: "http://this-host-does-not-exist.example.invalid/v1", Enabled: true},
+			{ID: "gemini", BaseURL: "http://127.0.0.1:1/v1", Enabled: true},
+		},
+		Fallback: config.FallbackConfig{MaxAttempts: 3},
+	}
+	badCfg.Proxy.Strategy = "adaptive"
+	badCfg.Proxy.CacheTTL = 0
+
+	done := make(chan error, 1)
+	go func() { done <- s.UpdateConfig(badCfg) }()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("UpdateConfig with bad hostname returned error: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("UpdateConfig blocked on DNS lookup for bad hostname")
+	}
+
+	// The server should still be usable after the reload.
+	rec := httptest.NewRecorder()
+	s.handleChatCompletions(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
+		strings.NewReader(`{"model":"auto","messages":[{"role":"user","content":"hi"}]}`)))
+	// Expect 503 (no reachable provider) — not a hang or a startup failure.
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("after bad-hostname reload: status = %d, want 503; body %s", rec.Code, rec.Body)
+	}
+}
+
 // readFields re-reads everything a profile can change, and resets what the
 // profile removed.
 func TestRequest_ReadFieldsAfterProfileChange(t *testing.T) {
