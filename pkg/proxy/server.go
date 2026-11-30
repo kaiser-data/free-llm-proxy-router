@@ -120,14 +120,16 @@ func (s *Server) UpdateConfig(cfg *config.Config) error {
 
 	// Pre-resolve DNS for all enabled providers so the first request
 	// doesn't pay a cold DNS lookup. Runs async to avoid blocking startup/reload.
-	go preResolveProviders(cfg)
+	// Snapshot the hosts before spawning the goroutine so the caller can
+	// safely mutate cfg after UpdateConfig returns without racing the lookup.
+	go preResolveProviders(dnsHostsToResolve(cfg))
 	return nil
 }
 
-// preResolveProviders fires off DNS lookups for all enabled provider BaseURLs.
-// Best-effort: failures are logged but don't block the proxy.
-func preResolveProviders(cfg *config.Config) {
+// dnsHostsToResolve returns the unique hosts of enabled providers with a BaseURL.
+func dnsHostsToResolve(cfg *config.Config) []string {
 	seen := make(map[string]bool)
+	var hosts []string
 	for _, p := range cfg.Providers {
 		if !p.Enabled || p.BaseURL == "" {
 			continue
@@ -137,6 +139,15 @@ func preResolveProviders(cfg *config.Config) {
 			continue
 		}
 		seen[host] = true
+		hosts = append(hosts, host)
+	}
+	return hosts
+}
+
+// preResolveProviders fires off DNS lookups for the given hosts.
+// Best-effort: failures are logged but don't block the proxy.
+func preResolveProviders(hosts []string) {
+	for _, host := range hosts {
 		go func(h string) {
 			if _, err := net.LookupHost(h); err != nil {
 				log.Printf("dns pre-resolve: %s: %v", h, err)
