@@ -14,29 +14,6 @@ import (
 	"github.com/spf13/viper"
 )
 
-// NewConfigDir returns the XDG-compliant config directory.
-// It uses $XDG_CONFIG_HOME/free-llm-proxy-router if set, otherwise ~/.config/free-llm-proxy-router.
-func NewConfigDir() string {
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return filepath.Join(xdg, "free-llm-proxy-router")
-	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "free-llm-proxy-router")
-}
-
-// OldConfigDir returns the legacy config directory (~/.free-llm-proxy-router).
-func OldConfigDir() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".free-llm-proxy-router")
-}
-
-// StateFilePath returns the path for a state file (usage.json, reliability.json, catalog.json, etc.)
-// in the new config directory. Callers that need legacy fallback should use FindDataFile or
-// CatalogReadPath instead.
-func StateFilePath(name string) string {
-	return filepath.Join(NewConfigDir(), name)
-}
-
 // Config is the top-level configuration struct.
 type Config struct {
 	Proxy   ProxyConfig    `mapstructure:"proxy"`
@@ -154,14 +131,9 @@ var mu sync.RWMutex
 var current *Config
 
 // Load reads the configuration from the given file path.
-<<<<<<< HEAD
-// If path is empty, it searches for config.yaml in the current directory
-// and in ~/.config/free-llm-proxy-router/.
-=======
 // If path is empty, it searches for config.yaml in the current directory,
 // the XDG config directory ($XDG_CONFIG_HOME/free-llm-proxy-router or ~/.config/free-llm-proxy-router),
 // and the legacy directory (~/.free-llm-proxy-router/).
->>>>>>> 2c51c4e (refactor(config): add XDG config directory with legacy fallback)
 //
 // Before returning, Load looks for .env and .secrets files in standard
 // locations and populates them into the dotenv map so that ResolvedAuth()

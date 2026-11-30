@@ -11,14 +11,8 @@ import (
 // Search order, first existing file wins:
 //  1. ./configs/<name>              (running from a source checkout)
 //  2. <configPath dir>/<name>       (next to an explicit --config file)
-<<<<<<< HEAD
-//  3. $XDG_CONFIG_HOME/free-llm-proxy-router/<name> (or platform equivalent)
-//  4. ~/.free-llm-proxy-router/<name> (legacy)
-//  5. <executable dir>/configs/<name> (release archive layout)
-=======
 //  3. $XDG_CONFIG_HOME/free-llm-proxy-router/<name> (or ~/.config/free-llm-proxy-router/<name>)
 //  4. <executable dir>/configs/<name> (release archive layout)
->>>>>>> 2c51c4e (refactor(config): add XDG config directory with legacy fallback)
 //
 // The legacy ~/.free-llm-proxy-router/<name> is intentionally NOT searched
 // here: CatalogReadPath handles legacy catalog fallback explicitly, so a
@@ -32,10 +26,7 @@ func FindDataFile(name, configPath string) string {
 		candidates = append(candidates, filepath.Join(filepath.Dir(configPath), name))
 	}
 	candidates = append(candidates, filepath.Join(NewConfigDir(), name))
-<<<<<<< HEAD
-	candidates = append(candidates, filepath.Join(OldConfigDir(), name))
-=======
->>>>>>> 2c51c4e (refactor(config): add XDG config directory with legacy fallback)
+
 	if exe, err := os.Executable(); err == nil {
 		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 			exe = resolved

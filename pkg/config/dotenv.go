@@ -95,12 +95,6 @@ func dotenvLookup(key string) string {
 // defaultEnvPaths returns the standard search locations for env files.
 // configDir is the directory of the loaded config file (may be "").
 func defaultEnvPaths(configDir string) []string {
-<<<<<<< HEAD
-	newDir := NewConfigDir()
-	oldDir := OldConfigDir()
-
-=======
->>>>>>> 2c51c4e (refactor(config): add XDG config directory with legacy fallback)
 	paths := []string{
 		// Project-local (highest priority among files)
 		".env",
@@ -113,21 +107,12 @@ func defaultEnvPaths(configDir string) []string {
 			filepath.Join(configDir, ".secrets"),
 		)
 	}
-<<<<<<< HEAD
-	// User data directory (new location first, then legacy)
-	paths = append(paths,
-		filepath.Join(newDir, ".env"),
-		filepath.Join(newDir, ".secrets"),
-		filepath.Join(oldDir, ".env"),
-		filepath.Join(oldDir, ".secrets"),
-=======
 	// User data directory: new XDG location first, then legacy
 	paths = append(paths,
 		filepath.Join(NewConfigDir(), ".env"),
 		filepath.Join(NewConfigDir(), ".secrets"),
 		filepath.Join(OldConfigDir(), ".env"),
 		filepath.Join(OldConfigDir(), ".secrets"),
->>>>>>> 2c51c4e (refactor(config): add XDG config directory with legacy fallback)
 	)
 	return paths
 }
