@@ -102,7 +102,7 @@ Measured 1 Dec 2026 on an 8-core Apple Silicon Mac, 200 streaming requests per r
 
 The unit tests in [`pkg/proxy/first_token_test.go`](../pkg/proxy/first_token_test.go) pin the behaviour: a stall falls back early, the setting off keeps the old wait, a model that keeps thinking past the limit still answers, and a slow non-streaming answer is unaffected.
 
-### On real small boards (planned)
+### On real small boards
 
 The loopback numbers above come from a fast machine. The claims that matter for this project are about $10 boards, so these runs are still to do.
 
@@ -142,10 +142,14 @@ Lower `_N` and `_CONC` on single-core boards, so the client load itself does not
 
 | Board | stall p50/p95, off | stall p50/p95, 500ms | healthy p95 off / on | peak RSS, 16 stalls off / on |
 |---|---|---|---|---|
-| Jetson Orin Nano (1 core) | | | | |
+| Jetson Orin Nano (1 core) | 2031 / 2033 ms | 529 / 532 ms | 30.8 / 30.1 ms | 14.8 / 14.3 MB¹ |
 | Pi Zero 2 W | | | | |
 | Pi Zero W | | | | |
 | RISC-V | | | | |
+
+Jetson run: 1 Dec 2026, Go 1.26.1, `-test.cpu 1`, `_N=100`, `_CONC=4`, provider `timeout` 2 s, cold rows. Overshoot past the 500 ms limit is ~32 ms at p95, close to the Mac. Healthy and 429 rows are within noise. The Orin is far faster than a Pi Zero, so these numbers are not Pi Zero numbers.
+
+¹ Peak RSS (`VmHWM`) of the whole test process, which includes the fake upstreams and the client, at 4 concurrent stalls, not 16. It shows the setting adds no memory. It is not the proxy's own footprint.
 
 ## Ideas not built yet
 
