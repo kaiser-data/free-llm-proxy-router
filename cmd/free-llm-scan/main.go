@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -17,17 +16,14 @@ import (
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/scan"
 )
 
-
-
 var (
 	cfgFile     string
 	catalogPath string
 )
 
 // loadConfig loads the config and applies the --catalog override.
-// If the configured catalog path is the default one and doesn't exist,
-// check the legacy location (for migration). Explicit --catalog paths
-// and non-default config paths are used as-is.
+// Writers always write to the configured path; CatalogReadPath handles
+// legacy fallback on the read side so users migrate naturally.
 func loadConfig() (*config.Config, error) {
 	cfg, err := config.Load(cfgFile)
 	if err != nil {
@@ -35,18 +31,6 @@ func loadConfig() (*config.Config, error) {
 	}
 	if catalogPath != "" {
 		cfg.Catalog.Path = catalogPath
-	}
-	// Only apply legacy fallback for the default catalog path.
-	// If user explicitly set catalog.path in config or via --catalog, respect it.
-	isDefaultPath := cfg.Catalog.Path == config.DefaultCatalogPath()
-	if isDefaultPath {
-		if expanded := config.ExpandHome(cfg.Catalog.Path); !config.FileExists(expanded) {
-			legacyPath := filepath.Join(config.OldConfigDir(), "catalog.json")
-			if config.FileExists(legacyPath) {
-				cfg.Catalog.Path = legacyPath
-				log.Printf("catalog: using legacy catalog at %s", legacyPath)
-			}
-		}
 	}
 	return cfg, nil
 }
