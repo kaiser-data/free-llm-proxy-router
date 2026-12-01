@@ -7,7 +7,6 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -23,8 +22,6 @@ import (
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/scan"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/strategy"
 )
-
-
 
 var (
 	cfgFile  string
@@ -72,20 +69,8 @@ func runProxy(cmd *cobra.Command, args []string) error {
 	}
 
 	// Load model catalog (bundled catalog.json until the first scan writes cfg.Catalog.Path).
-	// If the configured path is the default one and doesn't exist, check the legacy location.
-	// Explicit catalog.path in config is respected as-is.
-	catPath := cfg.Catalog.Path
-	isDefaultPath := catPath == config.DefaultCatalogPath()
-	if isDefaultPath {
-		if expanded := config.ExpandHome(catPath); !config.FileExists(expanded) {
-			legacyPath := filepath.Join(config.OldConfigDir(), "catalog.json")
-			if config.FileExists(legacyPath) {
-				catPath = legacyPath
-				log.Printf("catalog: using legacy catalog at %s", legacyPath)
-			}
-		}
-	}
-	catPath = config.CatalogReadPath(catPath, cfgFile)
+	// CatalogReadPath handles legacy fallback on the read side.
+	catPath := config.CatalogReadPath(cfg.Catalog.Path, cfgFile)
 	cat, err := catalog.Load(catPath)
 	if err != nil {
 		return fmt.Errorf("loading catalog: %w", err)
@@ -134,7 +119,7 @@ func runProxy(cmd *cobra.Command, args []string) error {
 	geminiTracker := ratelimit.NewGeminiTracker()
 
 	// Load persisted rate-limit usage (new location with legacy fallback)
-	usagePath := config.StateFilePath("usage.json")
+	usagePath := config.StateReadPath("usage.json")
 	if usage, err := ratelimit.LoadUsage(usagePath); err != nil {
 		log.Printf("usage.json unreadable (starting fresh): %v", err)
 	} else {
@@ -144,7 +129,7 @@ func runProxy(cmd *cobra.Command, args []string) error {
 
 	// Set up reliability tracker (new location with legacy fallback)
 	reliabilityTracker := reliability.New()
-	relPath := config.StateFilePath("reliability.json")
+	relPath := config.StateReadPath("reliability.json")
 	if err := reliability.Load(reliabilityTracker, relPath); err != nil {
 		log.Printf("reliability.json not found (starting fresh): %v", err)
 	}
@@ -286,3 +271,4 @@ func rescanCatalog(ctx context.Context, providers []config.ProviderConfig, path 
 	}
 	return catalog.Save(newCat, path)
 }
+
