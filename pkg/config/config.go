@@ -123,6 +123,11 @@ type FallbackConfig struct {
 	// RequestTimeout bounds one client request across every provider it
 	// tries. When it passes, the proxy answers 503 + Retry-After. 0 = no limit.
 	RequestTimeout time.Duration `mapstructure:"request_timeout"`
+	// FirstTokenTimeout bounds how long a streaming call may go without its
+	// first content token before the chain moves on. Each reasoning chunk
+	// restarts it; the provider timeout still caps the whole wait. Buffered
+	// (non-streaming) calls are not affected. 0 = off.
+	FirstTokenTimeout time.Duration `mapstructure:"first_token_timeout"`
 }
 
 // mu guards the current config pointer for concurrent hot-reload.

@@ -132,6 +132,12 @@ fallback:
   # Upper bound for one request across all providers it tries. When it passes
   # the proxy returns 503 + Retry-After instead of waiting on. 0 = no limit.
   request_timeout: 90s
+  # Streaming only: if a provider sends no content token for this long, the
+  # chain moves on (and cools that model for 5 minutes) instead of waiting
+  # out the provider's own timeout. Each reasoning chunk restarts it, so a
+  # model that is thinking is not cut off. 0 or unset = off.
+  # Tradeoffs and how to pick a value: docs/first-token-timeout.md
+  first_token_timeout: 10s
 
 refresh:
   model: "groq/openai/gpt-oss-120b"
