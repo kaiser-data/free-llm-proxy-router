@@ -328,10 +328,24 @@ func NewConfigDir() string {
 
 // StateFilePath returns the path to a state file (usage.json, reliability.json, etc.)
 // in the new config directory. It does NOT fall back to the legacy location;
-// writers always write to the new location. Readers that need fallback should
-// check the legacy location themselves.
+// writers always write to the new location.
 func StateFilePath(filename string) string {
 	return filepath.Join(NewConfigDir(), filename)
+}
+
+// StateReadPath returns the path to a state file for reading, with legacy fallback.
+// It checks the new location first, then the legacy location, and falls back to
+// the new location if neither exists (so writers create the file in the new dir).
+func StateReadPath(filename string) string {
+	newPath := StateFilePath(filename)
+	if fileExists(newPath) {
+		return newPath
+	}
+	legacyPath := filepath.Join(OldConfigDir(), filename)
+	if fileExists(legacyPath) {
+		return legacyPath
+	}
+	return newPath
 }
 
 // DefaultCatalogPath returns the default catalog path used by setDefaults.
