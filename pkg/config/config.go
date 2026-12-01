@@ -15,10 +15,10 @@ import (
 
 // Config is the top-level configuration struct.
 type Config struct {
-	Proxy   ProxyConfig    `mapstructure:"proxy"`
-	Catalog CatalogConfig  `mapstructure:"catalog"`
-	Refresh RefreshConfig  `mapstructure:"refresh"`
-	Fallback FallbackConfig `mapstructure:"fallback"`
+	Proxy     ProxyConfig      `mapstructure:"proxy"`
+	Catalog   CatalogConfig    `mapstructure:"catalog"`
+	Refresh   RefreshConfig    `mapstructure:"refresh"`
+	Fallback  FallbackConfig   `mapstructure:"fallback"`
 	Providers []ProviderConfig `mapstructure:"providers"`
 }
 
@@ -46,10 +46,10 @@ type ProxyConfig struct {
 	// can reach the port spend your provider quotas. The Docker image sets it
 	// via --allow-no-auth because 0.0.0.0 there is the container's own
 	// interface; exposure is decided by how the port is published.
-	AllowNoAuth bool `mapstructure:"allow_no_auth"`
-	CacheTTL  int    `mapstructure:"cache_ttl"`
-	LogLevel  string `mapstructure:"log_level"`
-	Strategy  string `mapstructure:"strategy"`
+	AllowNoAuth bool   `mapstructure:"allow_no_auth"`
+	CacheTTL    int    `mapstructure:"cache_ttl"`
+	LogLevel    string `mapstructure:"log_level"`
+	Strategy    string `mapstructure:"strategy"`
 
 	// StrategyOverrides allows per-strategy config tweaks.
 	StrategyOverrides map[string]map[string]any `mapstructure:"strategy_overrides"`
@@ -93,7 +93,7 @@ type CatalogConfig struct {
 // GitSyncConfig controls catalog synchronisation via git or a raw remote URL.
 // See pkg/catalog/gitsync.go for full documentation.
 type GitSyncConfig struct {
-	Enabled       bool   `mapstructure:"enabled"`
+	Enabled bool `mapstructure:"enabled"`
 	// Scanner role (one machine only):
 	RepoPath      string `mapstructure:"repo_path"`
 	CatalogInRepo string `mapstructure:"catalog_in_repo"`
@@ -106,19 +106,19 @@ type GitSyncConfig struct {
 
 // RefreshConfig holds the LLM-powered refresh settings.
 type RefreshConfig struct {
-	Model      string `mapstructure:"model"`
-	Provider   string `mapstructure:"provider"`
-	Schedule   string `mapstructure:"schedule"`
-	PromptFile string `mapstructure:"prompt_file"`
-	WebSearch  bool   `mapstructure:"web_search"`
+	Model       string `mapstructure:"model"`
+	Provider    string `mapstructure:"provider"`
+	Schedule    string `mapstructure:"schedule"`
+	PromptFile  string `mapstructure:"prompt_file"`
+	WebSearch   bool   `mapstructure:"web_search"`
 	OutputMerge string `mapstructure:"output_merge"`
 }
 
 // FallbackConfig controls retry and fallback behaviour.
 type FallbackConfig struct {
-	RetryOn429              bool `mapstructure:"retry_on_429"`
-	RetryOn5xx              bool `mapstructure:"retry_on_5xx"`
-	MaxAttempts             int  `mapstructure:"max_attempts"`
+	RetryOn429               bool `mapstructure:"retry_on_429"`
+	RetryOn5xx               bool `mapstructure:"retry_on_5xx"`
+	MaxAttempts              int  `mapstructure:"max_attempts"`
 	CerebrasRequestSpacingMs int  `mapstructure:"cerebras_request_spacing_ms"`
 	// RequestTimeout bounds one client request across every provider it
 	// tries. When it passes, the proxy answers 503 + Retry-After. 0 = no limit.

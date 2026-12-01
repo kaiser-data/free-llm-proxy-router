@@ -26,7 +26,7 @@ type CatalogEntry struct {
 	// params and caps cache models.ExtractParams(ModelID) and
 	// models.DetectCapabilities(ModelID) once PrecomputeParams ran.
 	params    models.ParamScale
-	caps     []models.Capability
+	caps      []models.Capability
 	hasParams bool
 }
 
