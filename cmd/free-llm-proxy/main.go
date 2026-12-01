@@ -24,10 +24,10 @@ import (
 )
 
 var (
-	cfgFile  string
-	host     string
-	port     int
-	stratName string
+	cfgFile     string
+	host        string
+	port        int
+	stratName   string
 	allowNoAuth bool
 )
 

@@ -31,16 +31,16 @@ import (
 //   - HuggingFace 503+loading: wait estimated_time, retry SAME provider
 //   - Cerebras: pre-emptive slowdown if remaining-requests < 2
 type FallbackChain struct {
-	Cfg             *config.Config
-	Strategy        strategy.Strategy
-	Catalog         *catalog.Catalog
+	Cfg      *config.Config
+	Strategy strategy.Strategy
+	Catalog  *catalog.Catalog
 	// Free is Catalog.FreeEntries() computed once per catalog load and shared
 	// by every request; it must not be modified. Nil computes it per call.
-	Free        []catalog.CatalogEntry
-	RateLimiter    *ratelimit.GlobalTracker
-	GeminiTracker   *ratelimit.GeminiTracker
+	Free               []catalog.CatalogEntry
+	RateLimiter        *ratelimit.GlobalTracker
+	GeminiTracker      *ratelimit.GeminiTracker
 	ReliabilityTracker *reliability.Tracker
-	HTTPClient      *http.Client
+	HTTPClient         *http.Client
 	// Filters drop candidates that cannot serve the request (proxy.filters),
 	// built once per config load. Nil filters nothing.
 	Filters strategy.Filters
@@ -56,10 +56,10 @@ type FallbackChain struct {
 
 // Request is the parsed incoming chat-completions request.
 type Request struct {
-	Model    string           `json:"model"`
-	Messages []map[string]any `json:"messages"`
-	Stream   bool             `json:"stream,omitempty"`
-	MaxTokens int             `json:"max_tokens,omitempty"`
+	Model     string           `json:"model"`
+	Messages  []map[string]any `json:"messages"`
+	Stream    bool             `json:"stream,omitempty"`
+	MaxTokens int              `json:"max_tokens,omitempty"`
 	// Raw holds the original request body for passthrough.
 	Raw map[string]any `json:"-"`
 }
