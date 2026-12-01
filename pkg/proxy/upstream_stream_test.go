@@ -399,7 +399,7 @@ func TestPeekStream_PrefixIsBounded(t *testing.T) {
 	}
 	in.WriteString(sseHello + sseDone)
 	want := in.String()
-	resp, err := peekStream(200, http.Header{}, &in)
+	resp, err := peekStream(200, http.Header{}, &in, nil)
 	if err != nil || resp.stream == nil {
 		t.Fatalf("resp=%v err=%v", resp, err)
 	}
@@ -427,7 +427,7 @@ func FuzzPeekStream(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, in []byte) {
-		resp, err := peekStream(200, http.Header{}, bytes.NewReader(in))
+		resp, err := peekStream(200, http.Header{}, bytes.NewReader(in), nil)
 		if err != nil || resp.stream == nil {
 			return
 		}
@@ -479,7 +479,7 @@ func TestStream_EOFWithoutContentIsEmptyNotTransportError(t *testing.T) {
 // A single line without a newline cannot grow memory without bound.
 func TestPeekStream_HugeLineIsBounded(t *testing.T) {
 	in := "data: " + strings.Repeat("x", 3*maxStreamPrefix)
-	resp, err := peekStream(200, http.Header{}, strings.NewReader(in))
+	resp, err := peekStream(200, http.Header{}, strings.NewReader(in), nil)
 	if err != nil || resp.stream == nil {
 		t.Fatalf("resp=%v err=%v", resp, err)
 	}

@@ -9,7 +9,8 @@ package proxy
 // Knobs (env): FAILOVER_BENCH_N requests per row (default 400),
 // FAILOVER_BENCH_CONC concurrent clients (16), FAILOVER_BENCH_TIMEOUT the
 // first provider's timeout (2s), FAILOVER_BENCH_UPSTREAM_TTFT the healthy
-// upstream's delay before its first token (25ms), FAILOVER_BENCH_OUT a file
+// upstream's delay before its first token (25ms), FAILOVER_BENCH_FIRST_TOKEN
+// fallback.first_token_timeout (off), FAILOVER_BENCH_OUT a file
 // to write the markdown table to (relative paths resolve in pkg/proxy).
 //
 // Two upstreams on loopback: "alpha" is tried first and fails as the
@@ -131,13 +132,13 @@ func benchEnvDur(t *testing.T, key string, def time.Duration) time.Duration {
 }
 
 // failoverProxy is a proxy over alpha (ranked first) and beta.
-func failoverProxy(t *testing.T, alphaURL, betaURL string, timeout time.Duration) *Server {
+func failoverProxy(t *testing.T, alphaURL, betaURL string, timeout, firstToken time.Duration) *Server {
 	cfg := &config.Config{
 		Providers: []config.ProviderConfig{
 			{ID: "alpha", BaseURL: alphaURL, Enabled: true, Timeout: timeout.String()},
 			{ID: "beta", BaseURL: betaURL, Enabled: true, Timeout: timeout.String()},
 		},
-		Fallback: config.FallbackConfig{MaxAttempts: 5, RequestTimeout: 30 * time.Second},
+		Fallback: config.FallbackConfig{MaxAttempts: 5, RequestTimeout: 30 * time.Second, FirstTokenTimeout: firstToken},
 	}
 	cfg.Proxy.Strategy = "adaptive"
 	cat := &catalog.Catalog{Entries: []catalog.CatalogEntry{
@@ -253,6 +254,7 @@ func TestFailoverBenchmark(t *testing.T) {
 	conc := benchEnvInt(t, "FAILOVER_BENCH_CONC", 16)
 	timeout := benchEnvDur(t, "FAILOVER_BENCH_TIMEOUT", 2*time.Second)
 	upTTFT := benchEnvDur(t, "FAILOVER_BENCH_UPSTREAM_TTFT", 25*time.Millisecond)
+	firstToken := benchEnvDur(t, "FAILOVER_BENCH_FIRST_TOKEN", 0)
 
 	// Every fallback logs a line; at hundreds of requests that is noise and
 	// measurable work on the hot path a quiet deployment (log_level: warn)
@@ -278,10 +280,10 @@ func TestFailoverBenchmark(t *testing.T) {
 
 			var h http.HandlerFunc
 			if mode == "warm" {
-				h = failoverProxy(t, alpha.URL, beta.URL, timeout).handleChatCompletions
+				h = failoverProxy(t, alpha.URL, beta.URL, timeout, firstToken).handleChatCompletions
 			} else {
 				h = func(w http.ResponseWriter, r *http.Request) {
-					failoverProxy(t, alpha.URL, beta.URL, timeout).handleChatCompletions(w, r)
+					failoverProxy(t, alpha.URL, beta.URL, timeout, firstToken).handleChatCompletions(w, r)
 				}
 			}
 			proxy := httptest.NewServer(h)
@@ -299,8 +301,8 @@ func TestFailoverBenchmark(t *testing.T) {
 	}
 
 	var out strings.Builder
-	fmt.Fprintf(&out, "Failover benchmark: %d streaming requests per row, %d concurrent clients, first-provider timeout %s, healthy upstream TTFT %s, %s.\n\n",
-		n, conc, timeout, upTTFT, goEnv())
+	fmt.Fprintf(&out, "Failover benchmark: %d streaming requests per row, %d concurrent clients, first-provider timeout %s, first_token_timeout %s, healthy upstream TTFT %s, %s.\n\n",
+		n, conc, timeout, offIfZero(firstToken), upTTFT, goEnv())
 	out.WriteString("| mode | scenario | completed | hit failing provider | p50 TTFT | p95 TTFT | p99 TTFT | max TTFT |\n")
 	out.WriteString("|---|---|---|---|---|---|---|---|\n")
 	for _, r := range rows {
@@ -334,4 +336,11 @@ func fmtMs(d time.Duration) string {
 
 func goEnv() string {
 	return fmt.Sprintf("%s/%s, %d CPUs, %s", runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), runtime.Version())
+}
+
+func offIfZero(d time.Duration) string {
+	if d <= 0 {
+		return "off"
+	}
+	return d.String()
 }
