@@ -104,7 +104,7 @@ The unit tests in [`pkg/proxy/first_token_test.go`](../pkg/proxy/first_token_tes
 
 ### On real small boards
 
-The loopback numbers above come from a fast machine. The claims that matter for this project are about $10 boards, so these runs are still to do.
+The loopback numbers above come from a fast machine. The claims that matter for this project are about $10 boards, so these runs matter more. The Jetson is done; the Pi Zero and RISC-V runs are still to do.
 
 **Boards**
 
