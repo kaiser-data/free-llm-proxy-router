@@ -167,7 +167,7 @@ The [install script](#install) picks the right archive on the board itself. For 
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=mipsle go build -ldflags="-s -w" -o free-llm-proxy ./cmd/free-llm-proxy
-scp -r free-llm-proxy configs/ user@board.local:$XDG_CONFIG_HOME/free-llm-proxy-router/   # keep configs/ next to the binary
+scp -r free-llm-proxy configs/ user@board.local:${XDG_CONFIG_HOME:-~/.config}/free-llm-proxy-router/   # keep configs/ next to the binary
 ```
 
 On an SD card, `proxy.log_level: "warn"` drops the per-request log lines.
