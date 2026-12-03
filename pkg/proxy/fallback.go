@@ -781,6 +781,13 @@ const (
 	// transport level (timeout, conn refused) so one hung model costs its
 	// timeout once per window instead of stalling every walk.
 	transportModelCooldown = 5 * time.Minute
+	// min429Cooldown floors the 429 cooldown when the provider sent no
+	// retry hint (no Retry-After, no reset header) and the chain had to
+	// guess. The guess is 5s, so a model that had just spent its per-minute
+	// window was retried within the same minute and burned more attempts.
+	// 30s matches the RPM-window semantics. An explicit provider hint is
+	// always honored as-is, so a per-second tier still waits only 1-2s.
+	min429Cooldown = 30 * time.Second
 	// zeroQuotaCooldown applies when a 429 reports a quota "limit: 0": the
 	// model is listed but not on the free tier, so retrying soon is pointless.
 	zeroQuotaCooldown = 24 * time.Hour
