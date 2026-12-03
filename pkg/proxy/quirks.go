@@ -107,12 +107,18 @@ func (q providerQuirks) usageModelFor(modelID string, resp *Response) string {
 
 // defaultRateLimit waits as long as the provider's rate-limit headers or
 // body say, and a day when the quota is "limit: 0" (the model is listed but
-// not on this key's free tier, so retrying soon is pointless).
+// not on this key's free tier, so retrying soon is pointless). Without any
+// retry hint the guess is floored at min429Cooldown.
 func defaultRateLimit(providerID string, resp *Response) time.Duration {
 	if isZeroQuota(resp.Body) {
 		return zeroQuotaCooldown
 	}
-	return ratelimit.ExtractRateLimitInfo(providerID, resp.Header, resp.Body).WaitDuration()
+	info := ratelimit.ExtractRateLimitInfo(providerID, resp.Header, resp.Body)
+	wait := info.WaitDuration()
+	if info.RetryAfterMs <= 0 && wait < min429Cooldown {
+		wait = min429Cooldown
+	}
+	return wait
 }
 
 // cerebrasAdmit applies the RPS-level pre-emptive check (finer than a
