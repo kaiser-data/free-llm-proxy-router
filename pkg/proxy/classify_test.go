@@ -95,6 +95,23 @@ func TestQuirks_DefaultRateLimit(t *testing.T) {
 	}
 }
 
+// OpenRouter's daily free-tier 429 cools every model on the key slot until
+// the reset; its other 429s stay per model.
+func TestQuirks_OpenRouterDailyQuota(t *testing.T) {
+	q := quirksFor("openrouter")
+	daily := &Response{StatusCode: 429, Header: http.Header{}, Body: []byte(`{"error":{"message":"Rate limit exceeded: free-models-per-day"}}`)}
+	wait, scope := q.rateLimitCooldown("openrouter", daily)
+	if scope != scopeKeySlotAllModels || wait <= 0 || wait > 24*time.Hour+5*time.Second {
+		t.Errorf("daily quota: got %s scope=%v, want until next 00:00 UTC for all models on the slot", wait, scope)
+	}
+	h := http.Header{}
+	h.Set("Retry-After", "3")
+	wait, scope = q.rateLimitCooldown("openrouter", &Response{StatusCode: 429, Header: h, Body: []byte(`{"error":{"message":"Rate limit exceeded: free-models-per-min"}}`)})
+	if scope != scopeKeySlot || wait < 3*time.Second || wait > 4*time.Second {
+		t.Errorf("per-minute limit: got %s scope=%v, want ~3s for this model only", wait, scope)
+	}
+}
+
 // A provider whose 429 means "this key's daily quota is gone for every
 // model" is expressed as a quirk alone: the shared walk then skips the
 // provider without trying its other models.

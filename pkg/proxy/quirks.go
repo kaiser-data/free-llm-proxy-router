@@ -81,6 +81,7 @@ var providerQuirksByID = map[string]providerQuirks{
 	},
 	"openrouter": {
 		usageModel: openRouterUsageModel,
+		rateLimit:  openRouterRateLimit,
 	},
 }
 
@@ -172,6 +173,18 @@ func openRouterUsageModel(modelID string, resp *Response) string {
 		return resp.UsedModel
 	}
 	return modelID
+}
+
+// openRouterRateLimit cools every OpenRouter model on the key slot when the
+// account's daily free-tier quota is spent: the next model would 429 the
+// same way until the reset. Other key slots are other accounts and stay
+// usable. Any other 429 is handled like a generic provider's.
+func openRouterRateLimit(resp *Response) (time.Duration, rateLimitScope) {
+	info := ratelimit.ExtractRateLimitInfo("openrouter", resp.Header, resp.Body)
+	if info.IsDailyLimitExhausted {
+		return info.WaitDuration(), scopeKeySlotAllModels
+	}
+	return defaultRateLimit("openrouter", resp), scopeKeySlot
 }
 
 // parseHFLoadingWait extracts the estimated_time from a HuggingFace 503 body.
