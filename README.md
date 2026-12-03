@@ -100,11 +100,11 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 ## What's new
 
-On `main`, not yet released:
+Latest release: [**v0.1.12**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.12) (3 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
 
 - **A stalled stream fails over in seconds, not after the full timeout.** `fallback.first_token_timeout` (10 s in the example config, off by default) moves on when a streaming provider sends no content token for that long. Reasoning chunks restart the clock, so a thinking model is not cut off. At `500ms`, a stall cost 529 ms instead of 2031 ms at p50 on one Jetson Orin Nano core, with no change for healthy requests (1 Dec 2026, [docs](docs/first-token-timeout.md), [#66](https://github.com/kaiser-data/free-llm-proxy-router/pull/66)).
 
-Latest release: [**v0.1.11**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.11) (29 Nov 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+In [v0.1.11](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.11) (29 Nov 2026):
 
 - **No open port without a token (breaking).** On a non-loopback host the proxy refuses to start unless `PROXY_AUTH_TOKEN` / `proxy.auth_token` is set, or you opt out with `--allow-no-auth`. The Docker image already opts out ([#61](https://github.com/kaiser-data/free-llm-proxy-router/pull/61)).
 - **Cut-off streams are flagged.** A provider that closes a stream before `[DONE]` or a `finish_reason` now ends it with a `stream_interrupted` error event, never a silently truncated answer ([#64](https://github.com/kaiser-data/free-llm-proxy-router/pull/64)).
