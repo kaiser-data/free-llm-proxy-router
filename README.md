@@ -100,13 +100,13 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 ## What's new
 
-On `main`, not yet released:
+Latest release: [**v0.1.13**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.13) (4 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
 
 - **OpenRouter's daily free quota is respected.** When it runs out, every OpenRouter model on that key waits until the 00:00 UTC reset instead of being tried one by one; other keys stay usable ([#72](https://github.com/kaiser-data/free-llm-proxy-router/pull/72), from [#58](https://github.com/kaiser-data/free-llm-proxy-router/pull/58) by [@zedtux](https://github.com/zedtux)).
 - **A 429 without a retry hint cools the model for 30 s**, not 5 s, so a spent per-minute window is not retried in the same minute. An explicit `Retry-After` is still used as sent ([#71](https://github.com/kaiser-data/free-llm-proxy-router/pull/71), from [#59](https://github.com/kaiser-data/free-llm-proxy-router/pull/59) by [@zedtux](https://github.com/zedtux)).
 - **Provider hosts are looked up on start and reload**, in the background, so with a caching resolver the first request skips a cold DNS lookup: 19–55 ms cold vs 1–2 ms cached on a Jetson Orin Nano with systemd-resolved (4 Dec 2026). Without a caching resolver nothing changes; see [Honest limits](#honest-limits) ([#74](https://github.com/kaiser-data/free-llm-proxy-router/pull/74), from [#55](https://github.com/kaiser-data/free-llm-proxy-router/pull/55) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
 
-Latest release: [**v0.1.12**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.12) (3 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+In [v0.1.12](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.12) (3 Dec 2026):
 
 - **A stalled stream fails over in seconds, not after the full timeout.** `fallback.first_token_timeout` (10 s in the example config, off by default) moves on when a streaming provider sends no content token for that long. Reasoning chunks restart the clock, so a thinking model is not cut off. At `500ms`, a stall cost 529 ms instead of 2031 ms at p50 on one Jetson Orin Nano core, with no change for healthy requests (1 Dec 2026, [docs](docs/first-token-timeout.md), [#66](https://github.com/kaiser-data/free-llm-proxy-router/pull/66)).
 
