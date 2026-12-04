@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -121,7 +122,53 @@ func (s *Server) UpdateConfig(cfg *config.Config) error {
 		return err
 	}
 	s.conf.Store(&configState{cfg: cfg, filters: filters})
+
+	// Pre-resolve DNS for all enabled providers so the first request
+	// doesn't pay a cold DNS lookup. Runs async to avoid blocking startup/reload.
+	// Snapshot the hosts before spawning the goroutine so the caller can
+	// safely mutate cfg after UpdateConfig returns without racing the lookup.
+	if hosts := dnsHostsToResolve(cfg); len(hosts) > 0 {
+		go preResolveProviders(hosts)
+	}
 	return nil
+}
+
+// dnsHostsToResolve returns the unique host names of enabled providers.
+// IP literals and unparsable URLs are skipped: there is nothing to look up.
+func dnsHostsToResolve(cfg *config.Config) []string {
+	seen := make(map[string]bool)
+	var hosts []string
+	for _, p := range cfg.Providers {
+		if !p.Enabled || p.BaseURL == "" {
+			continue
+		}
+		u, err := url.Parse(p.BaseURL)
+		if err != nil {
+			continue
+		}
+		host := u.Hostname()
+		if host == "" || net.ParseIP(host) != nil || seen[host] {
+			continue
+		}
+		seen[host] = true
+		hosts = append(hosts, host)
+	}
+	return hosts
+}
+
+// lookupHost is net.LookupHost; tests replace it to stay off the network.
+var lookupHost = net.LookupHost
+
+// preResolveProviders looks up each host in the background. Best-effort:
+// only failures are logged, and nothing waits for the result.
+func preResolveProviders(hosts []string) {
+	for _, host := range hosts {
+		go func(h string) {
+			if _, err := lookupHost(h); err != nil {
+				log.Printf("dns pre-resolve: %s: %v", h, err)
+			}
+		}(host)
+	}
 }
 
 // UpdateCatalog hot-reloads the model catalog.

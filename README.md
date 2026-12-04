@@ -377,6 +377,7 @@ configs/            bundled config and the free-model catalog
 - **The catalog can lag a provider's change by up to a week.** Models that vanish are cooled down on the first 404 and skipped.
 - **A provider that stalls before its first token costs `fallback.first_token_timeout`** (10 s in the example config) before the fallback starts, or its full `timeout` (15–30 s) when that is off and for non-streaming requests, which have no first token to watch. After that the model is cooled down and skipped. A free model that is merely queued longer than `first_token_timeout` is dropped the same way; raise it if that costs you answers. See [First-token timeout](docs/first-token-timeout.md).
 - **Local quota tracking is best-effort.** The proxy honours the providers' rate-limit headers, but under heavy concurrency a provider may still send the occasional 429, which simply triggers the fallback.
+- **DNS pre-resolution only helps with a caching resolver.** On start and reload the proxy looks up every provider host in the background, so the first request finds the answer in the OS cache: 19–55 ms for a cold lookup vs 1–2 ms cached on a Jetson Orin Nano with systemd-resolved, 28–249 ms vs 1–5 ms on macOS (4 Dec 2026, `CGO_ENABLED=0` build as released). Go itself does not cache, so on a system without a caching resolver (Raspberry Pi OS without systemd-resolved, a minimal container) the first request still does a full lookup, and the cache only lasts as long as the record's TTL.
 
 ## Development
 

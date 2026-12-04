@@ -239,6 +239,69 @@ func TestChatCompletions_ProfileStreamOverrideChangesRouting(t *testing.T) {
 	}
 }
 
+// DNS pre-resolution runs in the background: a reload whose host cannot
+// resolve returns at once, and the server keeps working.
+func TestUpdateConfig_DNSPreResolveDoesNotBlock(t *testing.T) {
+	s := newTestServer("http://127.0.0.1:1", 0)
+
+	started := make(chan string, 1)
+	release := make(chan struct{})
+	prev := lookupHost
+	lookupHost = func(h string) ([]string, error) {
+		started <- h
+		<-release // a lookup that hangs until the test ends
+		return nil, nil
+	}
+
+	cfg := &config.Config{
+		Providers: []config.ProviderConfig{
+			{ID: "bad", BaseURL: "http://this-host-does-not-exist.example.invalid/v1", Enabled: true},
+			{ID: "gemini", BaseURL: "http://127.0.0.1:1/v1", Enabled: true},
+		},
+		Fallback: config.FallbackConfig{MaxAttempts: 3},
+	}
+	cfg.Proxy.Strategy = "adaptive"
+
+	done := make(chan error, 1)
+	go func() { done <- s.UpdateConfig(cfg) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("UpdateConfig: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("UpdateConfig blocked on a DNS lookup")
+	}
+	if h := <-started; h != "this-host-does-not-exist.example.invalid" {
+		t.Errorf("looked up %q, want the bad host only (IP literals are skipped)", h)
+	}
+	// The goroutine has read lookupHost; restoring it now cannot race.
+	close(release)
+	lookupHost = prev
+
+	rec := httptest.NewRecorder()
+	s.handleChatCompletions(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
+		strings.NewReader(`{"model":"auto","messages":[{"role":"user","content":"hi"}]}`)))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("after reload: status = %d, want 503; body %s", rec.Code, rec.Body)
+	}
+}
+
+func TestDNSHostsToResolve(t *testing.T) {
+	cfg := &config.Config{Providers: []config.ProviderConfig{
+		{ID: "a", BaseURL: "https://api.groq.com/openai/v1", Enabled: true},
+		{ID: "b", BaseURL: "https://api.groq.com:443/v1", Enabled: true}, // same host, deduplicated
+		{ID: "c", BaseURL: "http://127.0.0.1:8080/v1", Enabled: true},    // IP literal
+		{ID: "d", BaseURL: "http://[::1]:8080/v1", Enabled: true},        // IPv6 literal
+		{ID: "e", BaseURL: "https://openrouter.ai/api/v1", Enabled: false},
+		{ID: "f", BaseURL: "http://localhost:11434/v1", Enabled: true},
+	}}
+	got := strings.Join(dnsHostsToResolve(cfg), ",")
+	if want := "api.groq.com,localhost"; got != want {
+		t.Errorf("hosts = %q, want %q", got, want)
+	}
+}
+
 // readFields re-reads everything a profile can change, and resets what the
 // profile removed.
 func TestRequest_ReadFieldsAfterProfileChange(t *testing.T) {
