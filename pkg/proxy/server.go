@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -126,11 +127,14 @@ func (s *Server) UpdateConfig(cfg *config.Config) error {
 	// doesn't pay a cold DNS lookup. Runs async to avoid blocking startup/reload.
 	// Snapshot the hosts before spawning the goroutine so the caller can
 	// safely mutate cfg after UpdateConfig returns without racing the lookup.
-	go preResolveProviders(dnsHostsToResolve(cfg))
+	if hosts := dnsHostsToResolve(cfg); len(hosts) > 0 {
+		go preResolveProviders(hosts)
+	}
 	return nil
 }
 
-// dnsHostsToResolve returns the unique hosts of enabled providers with a BaseURL.
+// dnsHostsToResolve returns the unique host names of enabled providers.
+// IP literals and unparsable URLs are skipped: there is nothing to look up.
 func dnsHostsToResolve(cfg *config.Config) []string {
 	seen := make(map[string]bool)
 	var hosts []string
@@ -138,8 +142,12 @@ func dnsHostsToResolve(cfg *config.Config) []string {
 		if !p.Enabled || p.BaseURL == "" {
 			continue
 		}
-		host := extractHost(p.BaseURL)
-		if host == "" || seen[host] {
+		u, err := url.Parse(p.BaseURL)
+		if err != nil {
+			continue
+		}
+		host := u.Hostname()
+		if host == "" || net.ParseIP(host) != nil || seen[host] {
 			continue
 		}
 		seen[host] = true
@@ -148,32 +156,19 @@ func dnsHostsToResolve(cfg *config.Config) []string {
 	return hosts
 }
 
-// preResolveProviders fires off DNS lookups for the given hosts.
-// Best-effort: failures are logged but don't block the proxy.
+// lookupHost is net.LookupHost; tests replace it to stay off the network.
+var lookupHost = net.LookupHost
+
+// preResolveProviders looks up each host in the background. Best-effort:
+// only failures are logged, and nothing waits for the result.
 func preResolveProviders(hosts []string) {
 	for _, host := range hosts {
 		go func(h string) {
-			if _, err := net.LookupHost(h); err != nil {
+			if _, err := lookupHost(h); err != nil {
 				log.Printf("dns pre-resolve: %s: %v", h, err)
-			} else {
-				log.Printf("dns pre-resolve: %s ok", h)
 			}
 		}(host)
 	}
-}
-
-// extractHost returns the host:port from a URL like "https://api.openai.com/v1".
-func extractHost(baseURL string) string {
-	// Strip scheme
-	u := baseURL
-	if i := strings.Index(u, "://"); i >= 0 {
-		u = u[i+3:]
-	}
-	// Strip path
-	if i := strings.IndexByte(u, '/'); i >= 0 {
-		u = u[:i]
-	}
-	return u
 }
 
 // UpdateCatalog hot-reloads the model catalog.

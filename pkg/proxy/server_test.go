@@ -239,41 +239,66 @@ func TestChatCompletions_ProfileStreamOverrideChangesRouting(t *testing.T) {
 	}
 }
 
-// DNS pre-resolution: a bad hostname on reload is logged and never blocks.
-func TestUpdateConfig_BadHostnameDoesNotBlock(t *testing.T) {
+// DNS pre-resolution runs in the background: a reload whose host cannot
+// resolve returns at once, and the server keeps working.
+func TestUpdateConfig_DNSPreResolveDoesNotBlock(t *testing.T) {
 	s := newTestServer("http://127.0.0.1:1", 0)
 
-	// A config with a host that cannot resolve — UpdateConfig must not return
-	// an error and must not block waiting for DNS.
-	badCfg := &config.Config{
+	started := make(chan string, 1)
+	release := make(chan struct{})
+	prev := lookupHost
+	lookupHost = func(h string) ([]string, error) {
+		started <- h
+		<-release // a lookup that hangs until the test ends
+		return nil, nil
+	}
+
+	cfg := &config.Config{
 		Providers: []config.ProviderConfig{
 			{ID: "bad", BaseURL: "http://this-host-does-not-exist.example.invalid/v1", Enabled: true},
 			{ID: "gemini", BaseURL: "http://127.0.0.1:1/v1", Enabled: true},
 		},
 		Fallback: config.FallbackConfig{MaxAttempts: 3},
 	}
-	badCfg.Proxy.Strategy = "adaptive"
-	badCfg.Proxy.CacheTTL = 0
+	cfg.Proxy.Strategy = "adaptive"
 
 	done := make(chan error, 1)
-	go func() { done <- s.UpdateConfig(badCfg) }()
-
+	go func() { done <- s.UpdateConfig(cfg) }()
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("UpdateConfig with bad hostname returned error: %v", err)
+			t.Fatalf("UpdateConfig: %v", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("UpdateConfig blocked on DNS lookup for bad hostname")
+		t.Fatal("UpdateConfig blocked on a DNS lookup")
 	}
+	if h := <-started; h != "this-host-does-not-exist.example.invalid" {
+		t.Errorf("looked up %q, want the bad host only (IP literals are skipped)", h)
+	}
+	// The goroutine has read lookupHost; restoring it now cannot race.
+	close(release)
+	lookupHost = prev
 
-	// The server should still be usable after the reload.
 	rec := httptest.NewRecorder()
 	s.handleChatCompletions(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
 		strings.NewReader(`{"model":"auto","messages":[{"role":"user","content":"hi"}]}`)))
-	// Expect 503 (no reachable provider) — not a hang or a startup failure.
 	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("after bad-hostname reload: status = %d, want 503; body %s", rec.Code, rec.Body)
+		t.Fatalf("after reload: status = %d, want 503; body %s", rec.Code, rec.Body)
+	}
+}
+
+func TestDNSHostsToResolve(t *testing.T) {
+	cfg := &config.Config{Providers: []config.ProviderConfig{
+		{ID: "a", BaseURL: "https://api.groq.com/openai/v1", Enabled: true},
+		{ID: "b", BaseURL: "https://api.groq.com:443/v1", Enabled: true}, // same host, deduplicated
+		{ID: "c", BaseURL: "http://127.0.0.1:8080/v1", Enabled: true},    // IP literal
+		{ID: "d", BaseURL: "http://[::1]:8080/v1", Enabled: true},        // IPv6 literal
+		{ID: "e", BaseURL: "https://openrouter.ai/api/v1", Enabled: false},
+		{ID: "f", BaseURL: "http://localhost:11434/v1", Enabled: true},
+	}}
+	got := strings.Join(dnsHostsToResolve(cfg), ",")
+	if want := "api.groq.com,localhost"; got != want {
+		t.Errorf("hosts = %q, want %q", got, want)
 	}
 }
 
