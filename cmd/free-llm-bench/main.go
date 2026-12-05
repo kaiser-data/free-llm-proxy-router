@@ -45,14 +45,14 @@ func runBench(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
 	}
-	cat, err := catalog.Load(cfg.Catalog.Path)
+	cat, err := catalog.Load(config.CatalogReadPath(cfg.Catalog.Path, cfgFile))
 	if err != nil {
 		return fmt.Errorf("loading catalog: %w", err)
 	}
 
 	// Build all strategies
 	relTracker := reliability.New()
-	reliability.Load(relTracker, "~/.free-llm-proxy-router/reliability.json")
+	reliability.Load(relTracker, config.StateFilePath("reliability.json"))
 	rateLimiter := ratelimit.NewGlobalTracker()
 	stratReg := strategy.NewRegistry(relTracker, rateLimiter, "", "gemini-2.0-flash-lite", 3, 5, strategy.LongContextOptions{})
 
