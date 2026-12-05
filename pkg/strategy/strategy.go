@@ -27,10 +27,10 @@ type RankedEntry struct {
 	// Entry points into the slice passed to Rank (read-only, shared across
 	// requests): copying a CatalogEntry per ranked model cost ~150 bytes ×
 	// catalog size on every request.
-	Entry    *catalog.CatalogEntry
-	Score    float64
+	Entry      *catalog.CatalogEntry
+	Score      float64
 	ProviderID string
-	ModelID  string
+	ModelID    string
 }
 
 // Strategy is the interface implemented by all 13 strategies.

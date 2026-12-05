@@ -55,10 +55,14 @@ const streamReadBuffer = 32 << 10
 //     so it is classified like the same error sent as a plain HTTP response;
 //   - err — the connection broke before any content.
 //
+// progress, when non-nil, is called for each event that carries reasoning
+// but no content yet: the model is thinking, not stalled, so the caller can
+// restart its first-token timer.
+//
 // Events follow the SSE spec: "data:" lines are joined until a blank line.
 // Memory stays bounded by maxStreamPrefix whatever the provider sends: past
 // it the stream is committed and piped as is.
-func peekStream(status int, header http.Header, body io.Reader) (*Response, error) {
+func peekStream(status int, header http.Header, body io.Reader, progress func()) (*Response, error) {
 	br := bufio.NewReaderSize(body, streamReadBuffer)
 	var prefix, line, data bytes.Buffer
 	usedModel := ""
@@ -92,6 +96,9 @@ func peekStream(status int, header http.Header, body io.Reader) (*Response, erro
 		}
 		if chunk.hasContent() {
 			return commit()
+		}
+		if progress != nil && chunk.hasReasoning() {
+			progress()
 		}
 		return nil
 	}
@@ -157,9 +164,11 @@ type streamChunk struct {
 	Error   any    `json:"error"`
 	Choices []struct {
 		Delta struct {
-			Content      any   `json:"content"`
-			ToolCalls    []any `json:"tool_calls"`
-			FunctionCall any   `json:"function_call"`
+			Content          any   `json:"content"`
+			ToolCalls        []any `json:"tool_calls"`
+			FunctionCall     any   `json:"function_call"`
+			ReasoningContent any   `json:"reasoning_content"`
+			Reasoning        any   `json:"reasoning"`
 		} `json:"delta"`
 		Text string `json:"text"`
 	} `json:"choices"`
@@ -175,6 +184,18 @@ func (c streamChunk) hasContent() bool {
 			return true
 		}
 		if hasContent(d.Content) || strings.TrimSpace(ch.Text) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// hasReasoning reports whether the chunk carries reasoning text
+// (reasoning_content as DeepSeek and most OpenAI-compatible hosts send it,
+// reasoning as OpenRouter does).
+func (c streamChunk) hasReasoning() bool {
+	for _, ch := range c.Choices {
+		if hasContent(ch.Delta.ReasoningContent) || hasContent(ch.Delta.Reasoning) {
 			return true
 		}
 	}

@@ -31,16 +31,16 @@ import (
 //   - HuggingFace 503+loading: wait estimated_time, retry SAME provider
 //   - Cerebras: pre-emptive slowdown if remaining-requests < 2
 type FallbackChain struct {
-	Cfg             *config.Config
-	Strategy        strategy.Strategy
-	Catalog         *catalog.Catalog
+	Cfg      *config.Config
+	Strategy strategy.Strategy
+	Catalog  *catalog.Catalog
 	// Free is Catalog.FreeEntries() computed once per catalog load and shared
 	// by every request; it must not be modified. Nil computes it per call.
-	Free        []catalog.CatalogEntry
-	RateLimiter    *ratelimit.GlobalTracker
-	GeminiTracker   *ratelimit.GeminiTracker
+	Free               []catalog.CatalogEntry
+	RateLimiter        *ratelimit.GlobalTracker
+	GeminiTracker      *ratelimit.GeminiTracker
 	ReliabilityTracker *reliability.Tracker
-	HTTPClient      *http.Client
+	HTTPClient         *http.Client
 	// Filters drop candidates that cannot serve the request (proxy.filters),
 	// built once per config load. Nil filters nothing.
 	Filters strategy.Filters
@@ -56,10 +56,10 @@ type FallbackChain struct {
 
 // Request is the parsed incoming chat-completions request.
 type Request struct {
-	Model    string           `json:"model"`
-	Messages []map[string]any `json:"messages"`
-	Stream   bool             `json:"stream,omitempty"`
-	MaxTokens int             `json:"max_tokens,omitempty"`
+	Model     string           `json:"model"`
+	Messages  []map[string]any `json:"messages"`
+	Stream    bool             `json:"stream,omitempty"`
+	MaxTokens int              `json:"max_tokens,omitempty"`
 	// Raw holds the original request body for passthrough.
 	Raw map[string]any `json:"-"`
 }
@@ -152,9 +152,10 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 
 	ranked := fc.Strategy.Rank(stratReq, candidates, nil)
 	maxAttempts := fc.Cfg.Fallback.MaxAttempts
-	if maxAttempts <= 0 {
+	if maxAttempts < 0 {
 		maxAttempts = 5
 	}
+	// maxAttempts == 0 means infinite (no limit)
 
 	// Try one model per provider in ranked order.
 	//
@@ -193,7 +194,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		}
 	}
 	for _, r := range ranked {
-		if attempts >= maxAttempts {
+		if maxAttempts > 0 && attempts >= maxAttempts {
 			break
 		}
 		if failedProviders[r.ProviderID] {
@@ -284,6 +285,9 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 	}
 	if filteredOut {
 		return nil, fmt.Errorf("%w (filters: %v)", strategy.ErrNoCandidates, fc.Filters.Names())
+	}
+	if fc.Cfg.Fallback.MaxAttempts == 0 {
+		return nil, fmt.Errorf("all providers exhausted (unlimited attempts)")
 	}
 	return nil, fmt.Errorf("all providers exhausted after %d attempts", attempts)
 }
@@ -542,18 +546,56 @@ func (fc *FallbackChain) callProvider(ctx context.Context, cfg config.ProviderCo
 	// The provider timeout bounds a buffered answer, and a stream only up to
 	// its first content chunk: once tokens flow, a long answer from a slow
 	// model may take longer, and the request deadline bounds it instead.
+	parent := ctx
 	ctx, cancelCall := context.WithCancel(ctx)
 	stopTimer := func() bool { return true }
-	if d, err := time.ParseDuration(cfg.Timeout); err == nil && d > 0 {
-		stopTimer = time.AfterFunc(d, cancelCall).Stop
+	providerTimeout, _ := time.ParseDuration(cfg.Timeout)
+	if providerTimeout > 0 {
+		stopTimer = time.AfterFunc(providerTimeout, cancelCall).Stop
+	}
+	// fallback.first_token_timeout: a shorter bound on a stream's wait for
+	// its first content chunk, restarted by every reasoning chunk (a model
+	// that thinks is not stalled). Only for streams, since a buffered answer
+	// has no first token to watch, and only if shorter than the provider
+	// timeout, which bounds the same wait. No closure escapes unless it is on.
+	var firstToken *time.Timer
+	var progress func()
+	ft := fc.Cfg.Fallback.FirstTokenTimeout
+	if ft > 0 && body["stream"] == true && (providerTimeout <= 0 || ft < providerTimeout) {
+		firstToken = time.AfterFunc(ft, cancelCall)
+		progress = func() { firstToken.Reset(ft) }
+	}
+	// firstTokenFired is known once the timer has been stopped (or failed to).
+	firstTokenFired := func() bool { return firstToken != nil && !firstToken.Stop() }
+	stopTimers := func() bool {
+		if firstTokenFired() {
+			stopTimer()
+			return false
+		}
+		firstToken = nil // stopped in time; a later stop must not read as fired
+		return stopTimer()
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			stopTimer()
+			stopTimers()
 			cancelCall()
 		}
 	}()
+	// A transport error caused by one of our timers says which one fired
+	// (the bare error is just "context canceled"). Error path only.
+	withCause := func(err error) error {
+		if err == nil || ctx.Err() == nil || parent.Err() != nil {
+			return err
+		}
+		if firstTokenFired() {
+			return fmt.Errorf("no first token within %s", ft)
+		}
+		if providerTimeout > 0 {
+			return fmt.Errorf("provider timeout %s", providerTimeout)
+		}
+		return err
+	}
 	endpoint := strings.TrimRight(cfg.BaseURL, "/") + "/chat/completions"
 
 	data, err := json.Marshal(body)
@@ -581,7 +623,7 @@ func (fc *FallbackChain) callProvider(ctx context.Context, cfg config.ProviderCo
 
 	resp, err := fc.HTTPClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, withCause(err)
 	}
 	defer func() {
 		if !committed {
@@ -589,15 +631,15 @@ func (fc *FallbackChain) callProvider(ctx context.Context, cfg config.ProviderCo
 		}
 	}()
 	if resp.StatusCode == http.StatusOK && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		out, err := peekStream(resp.StatusCode, resp.Header, resp.Body)
+		out, err := peekStream(resp.StatusCode, resp.Header, resp.Body, progress)
 		if err != nil || out.stream == nil {
-			return out, err
+			return out, withCause(err)
 		}
-		// Committed: the stream owns the connection; the provider timeout ends.
-		if !stopTimer() {
-			// The provider timeout fired just as the first chunk came in:
-			// the call's context is already cancelled.
-			return nil, context.DeadlineExceeded
+		// Committed: the stream owns the connection; the timeouts end.
+		if !stopTimers() {
+			// A timeout fired just as the first chunk came in: the call's
+			// context is already cancelled.
+			return nil, withCause(context.DeadlineExceeded)
 		}
 		committed = true
 		out.stream.onClose(func() { resp.Body.Close() })
@@ -739,6 +781,13 @@ const (
 	// transport level (timeout, conn refused) so one hung model costs its
 	// timeout once per window instead of stalling every walk.
 	transportModelCooldown = 5 * time.Minute
+	// min429Cooldown floors the 429 cooldown when the provider sent no
+	// retry hint (no Retry-After, no reset header) and the chain had to
+	// guess. The guess is 5s, so a model that had just spent its per-minute
+	// window was retried within the same minute and burned more attempts.
+	// 30s matches the RPM-window semantics. An explicit provider hint is
+	// always honored as-is, so a per-second tier still waits only 1-2s.
+	min429Cooldown = 30 * time.Second
 	// zeroQuotaCooldown applies when a 429 reports a quota "limit: 0": the
 	// model is listed but not on the free tier, so retrying soon is pointless.
 	zeroQuotaCooldown = 24 * time.Hour
