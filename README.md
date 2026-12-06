@@ -83,7 +83,7 @@ This proxy does that once, locally, for every tool you use.
    | timeout or connection error | moves on and lowers that provider's reliability score |
    | `200` with no content | tries another model; an empty reply cut off by `max_tokens` is kept only as a last resort |
 4. **The first good answer** goes back to your tool. With `stream: true` the provider's own SSE stream is passed through token by token: the chain still falls back on anything that fails before the first content chunk (an error status, an error event, an empty stream, a dropped connection), then commits to that provider.
-5. **If every free model fails**, `fallback.max_attempts` upstream calls have failed (default 5; `0` means no cap, so every ranked provider is tried), or `fallback.request_timeout` (90 s) passes, you get `503` with a `Retry-After` header, never a fake answer. If the request itself was rejected (`400`/`413`/`422`) by every provider that was called, and none was merely skipped for a cooldown (or two different providers rejected it), you get that error instead, since retrying would not help.
+5. **If every free model fails**, `fallback.max_attempts` upstream calls have failed (default 5; `0` means no cap, so every ranked provider is tried; each provider gets at most `fallback.max_models_per_provider` models, default 3, `0` for all of them), or `fallback.request_timeout` (90 s) passes, you get `503` with a `Retry-After` header, never a fake answer. If the request itself was rejected (`400`/`413`/`422`) by every provider that was called, and none was merely skipped for a cooldown (or two different providers rejected it), you get that error instead, since retrying would not help.
 
 ## Why not a full AI gateway?
 
@@ -99,6 +99,10 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 | Runs on | laptop, Raspberry Pi (Zero included), RISC-V boards, NAS, $4 VPS, CI runner | servers |
 
 ## What's new
+
+On `main`, not yet released:
+
+- **`fallback.max_models_per_provider` sets how many models of one provider a request tries** before moving on (default 3, as before; `0` walks every ranked model of the provider) ([#77](https://github.com/kaiser-data/free-llm-proxy-router/pull/77), by [@zedtux](https://github.com/zedtux)).
 
 Latest release: [**v0.1.13**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.13) (4 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
 
