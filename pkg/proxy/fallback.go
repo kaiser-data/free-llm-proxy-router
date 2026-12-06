@@ -161,12 +161,17 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 	//
 	// Key invariant: once a provider fails at provider level, ALL remaining
 	// entries for it are skipped, and model-level failures are capped at
-	// maxModelsPerProvider. This keeps a large provider (NVIDIA NIM, 70+
-	// models) from using up maxAttempts before Groq, Cerebras or Gemini.
+	// fallback.max_models_per_provider (default 3; 0 or negative walks every
+	// ranked model). The cap keeps a large provider (NVIDIA NIM, 70+ models)
+	// from using up maxAttempts before Groq, Cerebras or Gemini.
 	//
 	// OpenRouter is called once, with all its ranked models in a models[]
 	// array (native fallback), at the position of its best-ranked entry, so a
 	// strategy that ranks Groq or Cerebras first gets them first.
+	maxPerProvider := fc.Cfg.Fallback.MaxModelsPerProvider
+	if maxPerProvider <= 0 {
+		maxPerProvider = len(ranked) + 1 // unlimited: walk every ranked model
+	}
 	attempts := 0
 	openRouterTried := false
 	failedProviders := make(map[string]bool)
@@ -248,7 +253,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		}
 		// outModelFail / outEmpty: the provider is fine, try its next model.
 		providerTries[r.ProviderID]++
-		if r.ProviderID == "openrouter" || providerTries[r.ProviderID] >= maxModelsPerProvider {
+		if r.ProviderID == "openrouter" || providerTries[r.ProviderID] >= maxPerProvider {
 			failedProviders[r.ProviderID] = true
 		}
 	}
@@ -769,10 +774,6 @@ func (fc *FallbackChain) buildBody(providerID string, raw map[string]any, modelI
 var maxResponseBytes int64 = 16 << 20
 
 const (
-	// maxModelsPerProvider bounds how many models of one provider a single
-	// request tries after model-level errors (anything but auth/transport), so a large catalog
-	// such as NVIDIA NIM cannot use up every attempt.
-	maxModelsPerProvider = 3
 	// openRouterModelsArrayLimit caps the native-fallback models[] array:
 	// the OpenRouter free tier rejects more with 400 ("'models' array must
 	// have 3 items or fewer"). Verified 2026-11-20.

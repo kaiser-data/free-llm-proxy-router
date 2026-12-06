@@ -296,14 +296,39 @@ func TestFallbackChain_ModelErrorsCappedPerProvider(t *testing.T) {
 
 	fc, _, _ := newTestChain(srv.URL, "nvidia-nim", "m0")
 	fc.Cfg.Fallback.MaxAttempts = 10
+	fc.Cfg.Fallback.MaxModelsPerProvider = 3
 	var ranked listStrategy
 	for _, id := range []string{"m0", "m1", "m2", "m3", "m4", "m5"} {
 		ranked = append(ranked, strategy.RankedEntry{ProviderID: "nvidia-nim", ModelID: id})
 	}
 	fc.Strategy = ranked
 	_, _ = fc.Execute(context.Background(), Request{Messages: []map[string]any{{"role": "user", "content": "hi"}}})
-	if calls != maxModelsPerProvider {
-		t.Errorf("provider called %d times, want %d", calls, maxModelsPerProvider)
+	if calls != 3 {
+		t.Errorf("provider called %d times, want 3 (max_models_per_provider)", calls)
+	}
+}
+
+// With the per-provider cap disabled (0), one request walks every ranked
+// ready model before giving up — no client-side retry needed to dig deeper.
+func TestFallbackChain_ExhaustiveWalkTriesEveryReadyModel(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		http.Error(w, `{"error":{"message":"model not found"}}`, http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	fc, _, _ := newTestChain(srv.URL, "gemini", "m0")
+	fc.Cfg.Fallback.MaxAttempts = 100
+	fc.Cfg.Fallback.MaxModelsPerProvider = 0 // unlimited
+	var ranked listStrategy
+	for i := 0; i < 6; i++ {
+		ranked = append(ranked, strategy.RankedEntry{ProviderID: "gemini", ModelID: fmt.Sprintf("m%d", i)})
+	}
+	fc.Strategy = ranked
+	_, _ = fc.Execute(context.Background(), Request{Messages: []map[string]any{{"role": "user", "content": "hi"}}})
+	if calls != 6 {
+		t.Errorf("walked %d models, want all 6 (exhaustive walk)", calls)
 	}
 }
 
