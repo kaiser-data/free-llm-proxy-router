@@ -127,6 +127,12 @@ fallback:
   retry_on_429: true
   retry_on_5xx: true
   max_attempts: 5  # 0 = unlimited attempts (try every available model)
+  # How many models of ONE provider a single request tries after model-level
+  # errors (429/404/5xx), before moving on to the next provider — so a large
+  # provider (NVIDIA NIM, 70+ models) cannot starve the others. 0 = walk
+  # every ranked model of the provider (a request only ends when every ready
+  # model had a turn, the attempt budget is spent, or request_timeout passes).
+  max_models_per_provider: 3
   # Cerebras-specific: add spacing between requests to avoid RPS spikes
   cerebras_request_spacing_ms: 100
   # Upper bound for one request across all providers it tries. When it passes
