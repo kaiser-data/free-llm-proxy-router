@@ -35,9 +35,34 @@ type modelsDevProvider struct {
 
 // contextIndex maps a lowercase model-name segment (the part of a model ID
 // after its namespace: "deepseek-ai/DeepSeek-V4-Flash-0731" ->
-// "deepseek-v4-flash-0731") to the largest context window seen for it
-// across models.dev providers.
-type contextIndex map[string]int
+// "deepseek-v4-flash-0731") to the context windows models.dev reports. A
+// filled value is a hard Keep/Drop for the context-fit filter, so when
+// sources disagree the smallest window wins: a too-large guess turns an
+// honest unknown into a wrong Keep whose upstream 400 burns a fallback
+// attempt, while a too-small guess only costs a rank.
+type contextIndex struct {
+	// byProvider holds each models.dev provider block's own windows, keyed
+	// by lowercase provider name then name segment. A block matching a
+	// catalog entry's provider (modelscope, …) is the most specific source
+	// and wins over the cross-provider minimum.
+	byProvider map[string]map[string]int
+	// minWindow holds the smallest window seen for a segment across all
+	// providers — the fallback when the entry's provider has no block (or
+	// no entry) in models.dev.
+	minWindow map[string]int
+}
+
+// windowFor returns the context window to use for a catalog entry's provider
+// and model-name segment: the entry's own provider block when models.dev has
+// one, otherwise the cross-provider minimum.
+func (idx contextIndex) windowFor(providerID, seg string) int {
+	if pm := idx.byProvider[strings.ToLower(providerID)]; pm != nil {
+		if cw, ok := pm[seg]; ok && cw > 0 {
+			return cw
+		}
+	}
+	return idx.minWindow[seg]
+}
 
 // nameSegment extracts the lowercase model-name segment of a model ID.
 func nameSegment(modelID string) string {
@@ -47,12 +72,17 @@ func nameSegment(modelID string) string {
 	return strings.ToLower(modelID)
 }
 
-// buildContextIndex indexes the models.dev dump by name segment. When
-// several providers list the same segment (a model served through several
-// API variants), the largest window wins.
+// buildContextIndex indexes the models.dev dump by name segment. Windows are
+// kept per provider (for an exact match against a catalog entry's provider)
+// and as a cross-provider minimum per segment; both take the smallest window
+// when several entries share a segment. See contextIndex for why.
 func buildContextIndex(dev map[string]modelsDevProvider) contextIndex {
-	idx := make(contextIndex)
-	for _, p := range dev {
+	idx := contextIndex{
+		byProvider: make(map[string]map[string]int),
+		minWindow:  make(map[string]int),
+	}
+	for name, p := range dev {
+		provider := strings.ToLower(name)
 		for id, m := range p.Models {
 			if m.Limit == nil || m.Limit.Context <= 0 {
 				continue
@@ -61,36 +91,44 @@ func buildContextIndex(dev map[string]modelsDevProvider) contextIndex {
 			if seg == "" {
 				continue
 			}
-			if idx[seg] < m.Limit.Context {
-				idx[seg] = m.Limit.Context
+			pm := idx.byProvider[provider]
+			if pm == nil {
+				pm = make(map[string]int)
+				idx.byProvider[provider] = pm
+			}
+			if cur, ok := pm[seg]; !ok || m.Limit.Context < cur {
+				pm[seg] = m.Limit.Context
+			}
+			if cur, ok := idx.minWindow[seg]; !ok || m.Limit.Context < cur {
+				idx.minWindow[seg] = m.Limit.Context
 			}
 		}
 	}
 	return idx
 }
 
-// FetchContextIndex downloads the models.dev dump and indexes it by
+// fetchContextIndex downloads the models.dev dump and indexes it by
 // model-name segment. Client may be nil for a default.
-func FetchContextIndex(ctx context.Context, client *http.Client, url string) (contextIndex, error) {
+func fetchContextIndex(ctx context.Context, client *http.Client, url string) (contextIndex, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, fmt.Errorf("models.dev request: %w", err)
+		return contextIndex{}, fmt.Errorf("models.dev request: %w", err)
 	}
 	req.Header.Set("User-Agent", "free-llm-proxy-router/1.0")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("fetching models.dev: %w", err)
+		return contextIndex{}, fmt.Errorf("fetching models.dev: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("models.dev returned status %d", resp.StatusCode)
+		return contextIndex{}, fmt.Errorf("models.dev returned status %d", resp.StatusCode)
 	}
 	var dev map[string]modelsDevProvider
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&dev); err != nil {
-		return nil, fmt.Errorf("decoding models.dev dump: %w", err)
+		return contextIndex{}, fmt.Errorf("decoding models.dev dump: %w", err)
 	}
 	return buildContextIndex(dev), nil
 }
@@ -98,7 +136,9 @@ func FetchContextIndex(ctx context.Context, client *http.Client, url string) (co
 // FillContextWindows fills every entry's missing context window (0) from the
 // index. Matching is conservative: the entry's model-name segment must exist
 // in the index, and unmatched entries stay 0 — an honest unknown beats a
-// guessed window. Returns how many entries were filled.
+// guessed window. When models.dev has a block for the entry's own provider,
+// that block's window wins; otherwise the cross-provider minimum is used.
+// Returns how many entries were filled.
 func FillContextWindows(entries []catalog.CatalogEntry, idx contextIndex) int {
 	filled := 0
 	for i := range entries {
@@ -106,7 +146,7 @@ func FillContextWindows(entries []catalog.CatalogEntry, idx contextIndex) int {
 		if e.ContextWindow > 0 {
 			continue
 		}
-		if cw := idx[nameSegment(e.ModelID)]; cw > 0 {
+		if cw := idx.windowFor(e.ProviderID, nameSegment(e.ModelID)); cw > 0 {
 			e.ContextWindow = cw
 			filled++
 		}
@@ -115,9 +155,9 @@ func FillContextWindows(entries []catalog.CatalogEntry, idx contextIndex) int {
 }
 
 // EnrichContextWindows fills missing context windows in catalog entries from
-// models.dev (see FetchContextIndex). Client may be nil for a default.
+// models.dev (see fetchContextIndex). Client may be nil for a default.
 func EnrichContextWindows(ctx context.Context, client *http.Client, entries []catalog.CatalogEntry) (int, error) {
-	idx, err := FetchContextIndex(ctx, client, modelsDevURL)
+	idx, err := fetchContextIndex(ctx, client, modelsDevURL)
 	if err != nil {
 		return 0, err
 	}
