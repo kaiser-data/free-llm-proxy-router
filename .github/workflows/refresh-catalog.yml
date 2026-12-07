@@ -9,7 +9,6 @@ name: Refresh free models
 # Secrets (Settings → Secrets and variables → Actions), all optional:
 #   OPENROUTER_API_KEY GROQ_API_KEY GEMINI_API_KEY MISTRAL_API_KEY
 #   CEREBRAS_API_KEY NVIDIA_API_KEY COHERE_API_KEY HF_API_KEY
-# GitHub Models uses the workflow's own GITHUB_TOKEN (models: read).
 
 on:
   schedule:
@@ -18,7 +17,6 @@ on:
 
 permissions:
   contents: write
-  models: read
 
 concurrency:
   group: refresh-catalog
@@ -50,7 +48,6 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
           HF_API_KEY: ${{ secrets.HF_API_KEY }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           ./bin/free-llm-scan -c configs/config.example.yaml --catalog configs/catalog.json \
             update --keep-unscanned --all-providers

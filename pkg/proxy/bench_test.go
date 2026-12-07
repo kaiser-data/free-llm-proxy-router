@@ -34,7 +34,7 @@ func (f fixedRT) RoundTrip(r *http.Request) (*http.Response, error) {
 // (~3000 entries over 10 providers), every provider answering at once.
 func benchServer(b *testing.B, entries int) *Server {
 	b.Helper()
-	providers := []string{"groq", "cerebras", "mistral", "nvidia-nim", "github-models", "huggingface", "kilo", "requesty", "api-airforce", "unorouter"}
+	providers := []string{"groq", "cerebras", "mistral", "nvidia-nim", "modelscope", "huggingface", "kilo", "requesty", "api-airforce", "unorouter"}
 	cfg := &config.Config{Fallback: config.FallbackConfig{MaxAttempts: 5}}
 	for _, p := range providers {
 		cfg.Providers = append(cfg.Providers, config.ProviderConfig{ID: p, BaseURL: "http://upstream.invalid/v1", Enabled: true})

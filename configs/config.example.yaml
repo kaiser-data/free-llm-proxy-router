@@ -17,7 +17,7 @@
 #   discovery.free_detect_field / free_detect_value   a dot-path field that must equal the
 #                 value for a model to count as free (e.g. isFree = "true").
 #   probe_for_free: parsed but not used by the generic scanner.
-#   Only openrouter, groq, gemini, huggingface and github-models have a dedicated scanner.
+#   Only openrouter, groq, gemini and huggingface have a dedicated scanner.
 #   Every other provider uses the generic /models scan. Without free_markers or
 #   free_detect_field it marks ALL listed models as free. Providers tagged "mixed" below
 #   also sell paid models: set one of those knobs, or run `free-llm-scan update` and prune
@@ -250,20 +250,6 @@ providers:
     # free-llm.com (Aug 2026): the no-card free tier ended. New accounts get a $5 trial credit
     # (expires after 30 days) and must add a verified payment method.
     rate_limit_notes: "RPS limits (not RPM). x-ratelimit-reset-tokens is fractional float seconds. Space requests 100ms."
-
-  # free-llm.com (Oct 2026) reports GitHub Models was retired by GitHub on 2026-07-30.
-  # Leave disabled unless GitHub still serves your token; confirm with `free-llm-scan update`.
-  - id: github-models
-    name: "GitHub Models"
-    base_url: "https://models.inference.ai.azure.com"
-    api_key_env: "GITHUB_TOKEN"
-    enabled: true
-    priority: 6
-    timeout: "30s"
-    rate_limit_notes: "Free plan: 15 low/medium + 8 high req/min; 150/500 req/day. Pro: 20/10 req/min; 300/1000 req/day."
-    discovery:
-      models_endpoint: "https://models.github.ai/catalog/models"
-      all_free: true
 
   - id: nvidia-nim
     name: "NVIDIA NIM"
