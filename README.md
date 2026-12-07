@@ -47,13 +47,13 @@ Small enough to live on a $10 board next to your agent, fast enough that you nev
 | **About 12 MB of RAM when idle** | With the full bundled catalog of 1137 models loaded. Requests, provider answers and the cache are each capped at 16 MB, so it fits beside an agent on a 512 MB board. |
 | **0.5 ms to route a request** | On one Jetson Orin Nano core with a 3000-model catalog, 24× faster than v0.1.8 ([#42](https://github.com/kaiser-data/free-llm-proxy-router/pull/42)). |
 | **A 429 adds under a millisecond** | The next free model answers and your tool sees a normal `200` ([benchmark](#what-failover-costs-you)). |
-| **479 free models from 16 providers** | Found by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale. |
+| **458 free models from 15 providers** | Found by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale. |
 | **Official free tiers only** | The API keys providers hand out. No OAuth tricks, no reused consumer sessions, no credit card. |
 | **About 9.6k lines of Go** | Readable in an afternoon. 184 tests, all run under the race detector in CI. |
 
 ## The idea
 
-Groq, Google AI Studio, Cerebras, OpenRouter, GitHub Models, Mistral and NVIDIA all give away LLM inference on official API keys. Each tier is generous on its own, but small: a few requests per minute, a daily cap, models that disappear without notice. A script or a coding agent that leans on one of them stops working by the afternoon. Wiring all of them together by hand means juggling base URLs, model names, rate-limit headers and cooldowns in every tool.
+Groq, Google AI Studio, Cerebras, OpenRouter, Mistral and NVIDIA all give away LLM inference on official API keys. Each tier is generous on its own, but small: a few requests per minute, a daily cap, models that disappear without notice. A script or a coding agent that leans on one of them stops working by the afternoon. Wiring all of them together by hand means juggling base URLs, model names, rate-limit headers and cooldowns in every tool.
 
 This proxy does that once, locally, for every tool you use.
 
@@ -102,6 +102,7 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 On `main`, not yet released:
 
+- **GitHub Models is removed.** GitHub [retired the service](https://docs.github.com/en/github-models) on 30 July 2026. If your own `config.yaml` still has a `github-models` entry, delete it or set `enabled: false`, so no fallback attempt is spent on it.
 - **`fallback.max_models_per_provider` sets how many models of one provider a request tries** before moving on (default 3, as before; `0` walks every ranked model of the provider) ([#77](https://github.com/kaiser-data/free-llm-proxy-router/pull/77), by [@zedtux](https://github.com/zedtux)).
 
 Latest release: [**v0.1.13**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.13) (4 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
@@ -238,21 +239,18 @@ Only OpenRouter reports tool support today, so other providers' models are "unkn
 
 ## Providers
 
-One key is enough to start, and every extra key adds capacity. The providers that are on by default serve **about 440 free models** (scan of 22 Nov 2026). [`FREE_MODELS.md`](FREE_MODELS.md), refreshed every Monday, has the current count: about 480 free-tier models in all, plus about 620 that run on a free monthly credit (Vercel AI Gateway, BazaarLink and others); those providers, and a few smaller free ones, ship disabled. **These providers are on by default and stay idle until their key is set:**
+One key is enough to start, and every extra key adds capacity. The providers that are on by default serve **about 410 free models** (scan of 7 Dec 2026). [`FREE_MODELS.md`](FREE_MODELS.md), refreshed every Monday, has the current count: about 460 free-tier models in all, plus about 680 that run on a free monthly credit (Vercel AI Gateway, BazaarLink and others); those providers, and a few smaller free ones, ship disabled. **These providers are on by default and stay idle until their key is set:**
 
-| Provider | Free models (scan of 22 Nov 2026) | Key env var | Get a key |
+| Provider | Free models (scan of 7 Dec 2026) | Key env var | Get a key |
 |---|---:|---|---|
 | Mistral | 50 | `MISTRAL_API_KEY` | [console.mistral.ai](https://console.mistral.ai) |
-| HuggingFace | 50 | `HF_API_KEY` | [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) |
-| GitHub Models | 35 | `GITHUB_TOKEN` | any [GitHub token](https://github.com/settings/tokens) |
+| HuggingFace | 46 | `HF_API_KEY` | [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) |
 | NVIDIA NIM | 23 | `NVIDIA_API_KEY` | [build.nvidia.com](https://build.nvidia.com) |
 | Google AI Studio (Gemini) | 21 | `GEMINI_API_KEY` | [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) |
-| OpenRouter | 12 | `OPENROUTER_API_KEY` | [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) |
+| OpenRouter | 13 | `OPENROUTER_API_KEY` | [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) |
 | Groq | 10 | `GROQ_API_KEY` | [console.groq.com/keys](https://console.groq.com/keys) |
 | Cerebras | 2 | `CEREBRAS_API_KEY` | [cloud.cerebras.ai](https://cloud.cerebras.ai) |
 | UnoRouter, LLM7, Api.Airforce, ModelScope, Hetzner | see [list](FREE_MODELS.md) | see [`.env.example`](.env.example) | aggregators and smaller free tiers |
-
-`GITHUB_TOKEN` is a common variable: if it is set in your shell, the proxy uses it for GitHub Models.
 
 About 25 more providers ship **disabled** in [`configs/config.example.yaml`](configs/config.example.yaml): gateways that also sell paid models, credit-based tiers, keyless endpoints and local servers (Ollama, LM Studio, llama.cpp…). Each has a comment saying why. Review one, then set `enabled: true`. For a gateway that mixes free and paid models, set `discovery.free_markers` (an ID suffix such as `:free`) or `discovery.free_detect_field` / `free_detect_value` (a field such as `isFree`), so that only its free models are cataloged.
 
