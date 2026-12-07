@@ -108,6 +108,19 @@ func updateCmd() *cobra.Command {
 			correlated := scan.Correlate(cat.Entries)
 			log.Printf("scan: found %d model families across %d entries", len(correlated), len(cat.Entries))
 
+			// Fill missing context windows from models.dev (SST's public
+			// model database): providers whose /models listing carries no
+			// context length (ModelScope, …) would otherwise stay at 0, and
+			// their models deprioritised as unknown-window last resorts.
+			// Matching is conservative — the model-name segment (the part of
+			// the ID after the namespace) must exist in models.dev; unmatched
+			// entries stay 0. A models.dev outage never fails the scan.
+			if filled, err := scan.EnrichContextWindows(ctx, nil, cat.Entries); err != nil {
+				log.Printf("enrich: models.dev unavailable (non-fatal): %v", err)
+			} else if filled > 0 {
+				log.Printf("enrich: filled %d context windows from models.dev", filled)
+			}
+
 			if err := catalog.Save(cat, cfg.Catalog.Path); err != nil {
 				return fmt.Errorf("saving catalog: %w", err)
 			}
