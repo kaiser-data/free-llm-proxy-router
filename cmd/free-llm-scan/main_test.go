@@ -1,9 +1,13 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
 )
 
@@ -28,5 +32,28 @@ func TestCheckScanTargets(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.wantErr) {
 			t.Errorf("%s: err = %v, want it to mention %q", c.name, err, c.wantErr)
 		}
+	}
+}
+
+func TestEnrichCatalog(t *testing.T) {
+	orig := enrichFn
+	t.Cleanup(func() { enrichFn = orig })
+
+	calls := 0
+	enrichFn = func(ctx context.Context, c *http.Client, e []catalog.CatalogEntry) (int, error) {
+		calls++
+		return 0, errors.New("models.dev offline")
+	}
+	entries := []catalog.CatalogEntry{{ProviderID: "p", ModelID: "m"}}
+
+	enrichCatalog(context.Background(), entries, true)
+	if calls != 0 {
+		t.Fatalf("--no-enrich must not fetch models.dev, got %d calls", calls)
+	}
+
+	// Without the flag the fetch runs, and its failure stays non-fatal.
+	enrichCatalog(context.Background(), entries, false)
+	if calls != 1 {
+		t.Fatalf("enrich calls = %d, want 1", calls)
 	}
 }
