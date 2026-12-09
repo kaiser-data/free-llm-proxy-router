@@ -100,14 +100,14 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 ## What's new
 
-On `main`, not yet released:
+Latest release: [**v0.1.14**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.14) (9 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
 
 - **Config now lives in `~/.config/free-llm-proxy-router/`** (`$XDG_CONFIG_HOME/free-llm-proxy-router/` if set). The old `~/.free-llm-proxy-router/` is still read, with a one-line log hint to move it; new files are written to the new directory ([#82](https://github.com/kaiser-data/free-llm-proxy-router/pull/82), from [#50](https://github.com/kaiser-data/free-llm-proxy-router/pull/50) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
 - **GitHub Models is removed.** GitHub [retired the service](https://docs.github.com/en/github-models) on 30 July 2026. If your own `config.yaml` still has a `github-models` entry, delete it or set `enabled: false`, so no fallback attempt is spent on it.
-- **`free-llm-scan update` fills missing context windows** from [models.dev](https://models.dev), so `context-fit` and `long_context` can size models whose provider lists no window: 546 of 822 in the bundled catalog (7 Dec 2026). It uses the provider's own entry if there is one, otherwise the smallest window listed ([#78](https://github.com/kaiser-data/free-llm-proxy-router/pull/78), by [@zedtux](https://github.com/zedtux)).
+- **`free-llm-scan update` fills missing context windows** from [models.dev](https://models.dev), so `context-fit` and `long_context` can size models whose provider lists no window: 546 of 822 in the bundled catalog (7 Dec 2026). It uses the provider's own entry if there is one, also where models.dev names the provider differently ([#84](https://github.com/kaiser-data/free-llm-proxy-router/pull/84)), otherwise the smallest window listed ([#78](https://github.com/kaiser-data/free-llm-proxy-router/pull/78), by [@zedtux](https://github.com/zedtux)).
 - **`fallback.max_models_per_provider` sets how many models of one provider a request tries** before moving on (default 3, as before; `0` walks every ranked model of the provider) ([#77](https://github.com/kaiser-data/free-llm-proxy-router/pull/77), by [@zedtux](https://github.com/zedtux)).
 
-Latest release: [**v0.1.13**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.13) (4 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+In [v0.1.13](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.13) (4 Dec 2026):
 
 - **OpenRouter's daily free quota is respected.** When it runs out, every OpenRouter model on that key waits until the 00:00 UTC reset instead of being tried one by one; other keys stay usable ([#72](https://github.com/kaiser-data/free-llm-proxy-router/pull/72), from [#58](https://github.com/kaiser-data/free-llm-proxy-router/pull/58) by [@zedtux](https://github.com/zedtux)).
 - **A 429 without a retry hint cools the model for 30 s**, not 5 s, so a spent per-minute window is not retried in the same minute. An explicit `Retry-After` is still used as sent ([#71](https://github.com/kaiser-data/free-llm-proxy-router/pull/71), from [#59](https://github.com/kaiser-data/free-llm-proxy-router/pull/59) by [@zedtux](https://github.com/zedtux)).
