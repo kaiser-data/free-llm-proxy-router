@@ -158,3 +158,36 @@ func TestFetchContextIndex_NonFatalFailures(t *testing.T) {
 		t.Error("a malformed dump must surface as an error")
 	}
 }
+
+// Our provider IDs that differ from models.dev's (nvidia-nim vs nvidia, …)
+// must still find their own block, not the cross-provider minimum.
+func TestWindowFor_ProviderAliases(t *testing.T) {
+	dev := map[string]modelsDevProvider{
+		"vercel": {Models: map[string]modelsDevModel{
+			"alibaba/qwen3-next-80b-a3b-instruct": {Limit: &modelsDevLimit{Context: 262144}},
+		}},
+		"nvidia": {Models: map[string]modelsDevModel{
+			"nvidia/nemotron-3-ultra-550b-a55b": {Limit: &modelsDevLimit{Context: 1000000}},
+		}},
+		"other": {Models: map[string]modelsDevModel{
+			"qwen/qwen3-next-80b-a3b-instruct":  {Limit: &modelsDevLimit{Context: 65536}},
+			"nvidia/nemotron-3-ultra-550b-a55b": {Limit: &modelsDevLimit{Context: 262144}},
+		}},
+	}
+	idx := buildContextIndex(dev)
+	cases := []struct {
+		provider, seg string
+		want          int
+	}{
+		{"vercel-ai-gateway", "qwen3-next-80b-a3b-instruct", 262144},
+		{"Vercel-AI-Gateway", "qwen3-next-80b-a3b-instruct", 262144}, // case-insensitive
+		{"nvidia-nim", "nemotron-3-ultra-550b-a55b", 1000000},
+		{"vercel", "qwen3-next-80b-a3b-instruct", 262144},  // a models.dev name still matches as is
+		{"unlisted", "qwen3-next-80b-a3b-instruct", 65536}, // no block: cross-provider minimum
+	}
+	for _, c := range cases {
+		if got := idx.windowFor(c.provider, c.seg); got != c.want {
+			t.Errorf("windowFor(%q, %q) = %d, want %d", c.provider, c.seg, got, c.want)
+		}
+	}
+}
