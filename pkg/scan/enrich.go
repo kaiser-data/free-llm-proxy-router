@@ -52,11 +52,35 @@ type contextIndex struct {
 	minWindow map[string]int
 }
 
+// modelsDevProviderAliases maps our provider IDs to the models.dev block for
+// the same service where the two names differ. Without it those entries miss
+// their own block and fall to the cross-provider minimum, which can be far
+// smaller than the provider's real window (Vercel qwen3-next-80b-a3b-instruct:
+// 64k instead of 256k) and makes context-fit drop a model that would fit.
+// Provider IDs not listed here are matched by name as they are.
+var modelsDevProviderAliases = map[string]string{
+	"gemini":            "google",
+	"kilo-gateway":      "kilo",
+	"nvidia-nim":        "nvidia",
+	"ovh-ai":            "ovhcloud",
+	"vercel-ai-gateway": "vercel",
+}
+
+// modelsDevProviderKey returns the lowercase models.dev provider name for one
+// of our provider IDs.
+func modelsDevProviderKey(providerID string) string {
+	id := strings.ToLower(providerID)
+	if alias, ok := modelsDevProviderAliases[id]; ok {
+		return alias
+	}
+	return id
+}
+
 // windowFor returns the context window to use for a catalog entry's provider
 // and model-name segment: the entry's own provider block when models.dev has
 // one, otherwise the cross-provider minimum.
 func (idx contextIndex) windowFor(providerID, seg string) int {
-	if pm := idx.byProvider[strings.ToLower(providerID)]; pm != nil {
+	if pm := idx.byProvider[modelsDevProviderKey(providerID)]; pm != nil {
 		if cw, ok := pm[seg]; ok && cw > 0 {
 			return cw
 		}
