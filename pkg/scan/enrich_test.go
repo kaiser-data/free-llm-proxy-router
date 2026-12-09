@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 )
@@ -156,6 +157,25 @@ func TestFetchContextIndex_NonFatalFailures(t *testing.T) {
 	defer bad.Close()
 	if _, err := fetchContextIndex(context.Background(), bad.Client(), bad.URL); err == nil {
 		t.Error("a malformed dump must surface as an error")
+	}
+}
+
+// The default client must fail fast on an unreachable or stalled models.dev
+// instead of spending the whole 30 s budget before the first byte.
+func TestNewModelsDevClient_Timeouts(t *testing.T) {
+	c := newModelsDevClient()
+	if c.Timeout != 30*time.Second {
+		t.Errorf("overall timeout = %v, want 30s", c.Timeout)
+	}
+	tr, ok := c.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport is %T, want *http.Transport", c.Transport)
+	}
+	if tr.TLSHandshakeTimeout != 5*time.Second || tr.ResponseHeaderTimeout != 10*time.Second {
+		t.Errorf("TLS/header timeouts = %v/%v, want 5s/10s", tr.TLSHandshakeTimeout, tr.ResponseHeaderTimeout)
+	}
+	if tr.DialContext == nil || tr.Proxy == nil {
+		t.Error("transport must keep a bounded dialer and the environment proxy")
 	}
 }
 

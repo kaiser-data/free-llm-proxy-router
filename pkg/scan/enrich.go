@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -131,11 +132,24 @@ func buildContextIndex(dev map[string]modelsDevProvider) contextIndex {
 	return idx
 }
 
+// newModelsDevClient returns the default client for the models.dev fetch.
+// An unreachable or stalled models.dev fails within seconds (5 s to connect
+// or finish TLS, 10 s for response headers), while the overall 30 s cap
+// leaves room to pull the ~6.9 MB dump (9 Dec 2026) over a slow link: it took
+// 0.3–0.9 s on a fast one. Enrichment is optional, so failing early is cheap.
+func newModelsDevClient() *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	t.TLSHandshakeTimeout = 5 * time.Second
+	t.ResponseHeaderTimeout = 10 * time.Second
+	return &http.Client{Transport: t, Timeout: 30 * time.Second}
+}
+
 // fetchContextIndex downloads the models.dev dump and indexes it by
 // model-name segment. Client may be nil for a default.
 func fetchContextIndex(ctx context.Context, client *http.Client, url string) (contextIndex, error) {
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+		client = newModelsDevClient()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
