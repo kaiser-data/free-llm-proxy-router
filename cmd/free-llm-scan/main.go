@@ -22,6 +22,8 @@ var (
 )
 
 // loadConfig loads the config and applies the --catalog override.
+// Writers always write to the configured path; CatalogReadPath handles
+// legacy fallback on the read side so users migrate naturally.
 func loadConfig() (*config.Config, error) {
 	cfg, err := config.Load(cfgFile)
 	if err != nil {
@@ -31,6 +33,13 @@ func loadConfig() (*config.Config, error) {
 		cfg.Catalog.Path = catalogPath
 	}
 	return cfg, nil
+}
+
+// loadCatalogForRead loads the catalog for read operations (probe, refresh, export),
+// applying the legacy fallback only when the configured path is the default one.
+func loadCatalogForRead(cfg *config.Config) (*catalog.Catalog, error) {
+	readPath := config.CatalogReadPath(cfg.Catalog.Path, cfgFile)
+	return catalog.Load(readPath)
 }
 
 func main() {
@@ -146,7 +155,7 @@ func updateCmd() *cobra.Command {
 func checkScanTargets(providers []config.ProviderConfig) error {
 	if len(providers) == 0 {
 		return fmt.Errorf("no providers configured: no config.yaml was found in ., " +
-			"~/.free-llm-proxy-router or configs/, and no bundled config.example.yaml next to the binary. " +
+			"$XDG_CONFIG_HOME/free-llm-proxy-router or configs/, and no bundled config.example.yaml next to the binary. " +
 			"Run `bash scripts/setup.sh`, or pass `-c path/to/config.yaml`")
 	}
 	for _, p := range providers {
@@ -168,7 +177,7 @@ func probeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cat, err := catalog.Load(cfg.Catalog.Path)
+			cat, err := loadCatalogForRead(cfg)
 			if err != nil {
 				return fmt.Errorf("loading catalog: %w", err)
 			}
@@ -232,7 +241,7 @@ func refreshLLMCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cat, err := catalog.Load(cfg.Catalog.Path)
+			cat, err := loadCatalogForRead(cfg)
 			if err != nil {
 				return fmt.Errorf("loading catalog: %w", err)
 			}
@@ -281,7 +290,7 @@ func exportMDCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cat, err := catalog.Load(cfg.Catalog.Path)
+			cat, err := loadCatalogForRead(cfg)
 			if err != nil {
 				return fmt.Errorf("loading catalog: %w", err)
 			}

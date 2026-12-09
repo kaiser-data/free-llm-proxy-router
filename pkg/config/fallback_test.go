@@ -49,11 +49,74 @@ func TestLoad_UserConfigBeatsBundledExample(t *testing.T) {
 	}
 }
 
+func TestLoad_LegacyConfigFallback(t *testing.T) {
+	// Only legacy config exists → it should be loaded
+	chdir(t, t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "") // ensure not set
+
+	writeFile(t, filepath.Join(home, ".free-llm-proxy-router", "config.yaml"),
+		"proxy:\n  port: 8081\nproviders:\n  - id: groq\n    enabled: true\n")
+
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Proxy.Port != 8081 {
+		t.Errorf("port = %d, want 8081 from legacy config", cfg.Proxy.Port)
+	}
+}
+
+func TestLoad_NewConfigBeatsLegacy(t *testing.T) {
+	// Both new and legacy config exist → new one should win
+	chdir(t, t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+
+	writeFile(t, filepath.Join(home, ".free-llm-proxy-router", "config.yaml"),
+		"proxy:\n  port: 8081\n")
+	writeFile(t, filepath.Join(home, ".config", "free-llm-proxy-router", "config.yaml"),
+		"proxy:\n  port: 8082\n")
+
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Proxy.Port != 8082 {
+		t.Errorf("port = %d, want 8082 from new config", cfg.Proxy.Port)
+	}
+}
+
+func TestLoad_XDGConfigHomeUsed(t *testing.T) {
+	// XDG_CONFIG_HOME set → it should be used
+	chdir(t, t.TempDir())
+	home := t.TempDir()
+	xdg := filepath.Join(home, "my-xdg-config")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	writeFile(t, filepath.Join(xdg, "free-llm-proxy-router", "config.yaml"),
+		"proxy:\n  port: 8083\n")
+
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Proxy.Port != 8083 {
+		t.Errorf("port = %d, want 8083 from XDG_CONFIG_HOME config", cfg.Proxy.Port)
+	}
+}
+
 func TestCatalogReadPath(t *testing.T) {
 	chdir(t, t.TempDir())
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	userPath := "~/.free-llm-proxy-router/catalog.json"
+	// Use XDG_CONFIG_HOME to control the config directory in tests
+	xdgConfig := filepath.Join(home, ".config")
+	t.Setenv("XDG_CONFIG_HOME", xdgConfig)
+	userPath := filepath.Join(xdgConfig, "free-llm-proxy-router", "catalog.json")
 
 	// Neither exists: configured path is returned unchanged.
 	if got := CatalogReadPath(userPath, ""); got != userPath {
@@ -68,8 +131,45 @@ func TestCatalogReadPath(t *testing.T) {
 	}
 
 	// User catalog exists (after a scan): it wins over the bundled one.
-	writeFile(t, filepath.Join(home, ".free-llm-proxy-router", "catalog.json"), "{}")
+	writeFile(t, filepath.Join(xdgConfig, "free-llm-proxy-router", "catalog.json"), "{}")
 	if got := CatalogReadPath(userPath, ""); got != userPath {
 		t.Errorf("user catalog present: got %q, want %q", got, userPath)
+	}
+}
+
+func TestCatalogReadPath_LegacyFallbackOnlyForDefault(t *testing.T) {
+	chdir(t, t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+
+	// Default path: legacy fallback should apply
+	defaultPath := filepath.Join(NewConfigDir(), "catalog.json")
+	writeFile(t, filepath.Join(home, ".free-llm-proxy-router", "catalog.json"), `{"entries":[]}`)
+	if got := CatalogReadPath(defaultPath, ""); got != filepath.Join(home, ".free-llm-proxy-router", "catalog.json") {
+		t.Errorf("default path: legacy fallback failed, got %q", got)
+	}
+
+	// Custom path: legacy fallback should NOT apply
+	customPath := "/tmp/custom/catalog.json"
+	writeFile(t, filepath.Join(home, ".free-llm-proxy-router", "catalog.json"), `{"entries":[]}`)
+	if got := CatalogReadPath(customPath, ""); got != customPath {
+		t.Errorf("custom path: legacy fallback should not apply, got %q", got)
+	}
+}
+
+func TestFindDataFile_NewConfigDirFirst(t *testing.T) {
+	chdir(t, t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+
+	// File in new config dir should be found before legacy
+	writeFile(t, filepath.Join(home, ".config", "free-llm-proxy-router", "families.yaml"), "new")
+	writeFile(t, filepath.Join(home, ".free-llm-proxy-router", "families.yaml"), "legacy")
+
+	got := FindDataFile("families.yaml", "")
+	if got != filepath.Join(home, ".config", "free-llm-proxy-router", "families.yaml") {
+		t.Errorf("got %q, want new config dir path", got)
 	}
 }

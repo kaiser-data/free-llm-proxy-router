@@ -9,7 +9,8 @@ WORKDIR /app
 COPY free-llm-proxy free-llm-scan /app/
 COPY configs /app/configs
 
-# Usage/reliability state and scanned catalogs go to $HOME/.free-llm-proxy-router
+# Usage/reliability state and scanned catalogs go to $XDG_CONFIG_HOME/free-llm-proxy-router
+# (or ~/.config/free-llm-proxy-router if XDG_CONFIG_HOME is not set).
 # (HOME=/home/nonroot, writable). Mount a volume there to keep them.
 USER nonroot:nonroot
 EXPOSE 8080

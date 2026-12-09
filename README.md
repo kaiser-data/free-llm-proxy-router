@@ -298,9 +298,9 @@ Keys are read from, first match wins:
 
 1. environment variables (`export GROQ_API_KEY=...`)
 2. `.env` in the working directory (see [`.env.example`](.env.example) for every supported key)
-3. `~/.free-llm-proxy-router/.env` or `.secrets`, which work from any directory
+3. `~/.config/free-llm-proxy-router/.env` or `.secrets` (`$XDG_CONFIG_HOME/free-llm-proxy-router/` if set), which work from any directory
 
-Config is read from `-c path`, `./config.yaml` or `~/.free-llm-proxy-router/config.yaml`, and falls back to the bundled [`configs/config.example.yaml`](configs/config.example.yaml). Start it with `-c path/to/config.yaml` and most edits apply without a restart (`auth_token` and `host` need one). `bash scripts/setup.sh` writes a starter config to `~/.free-llm-proxy-router/`.
+Config is read from `-c path`, `./config.yaml` or `~/.config/free-llm-proxy-router/config.yaml` (`$XDG_CONFIG_HOME/…` if set; the old `~/.free-llm-proxy-router/` is still read), and falls back to the bundled [`configs/config.example.yaml`](configs/config.example.yaml). Start it with `-c path/to/config.yaml` and most edits apply without a restart (`auth_token` and `host` need one). `bash scripts/setup.sh` writes a starter config to `~/.config/free-llm-proxy-router/`.
 
 ```yaml
 proxy:
