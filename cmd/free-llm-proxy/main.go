@@ -37,7 +37,7 @@ func main() {
 		Short: "OpenAI-compatible proxy for free LLM providers",
 		RunE:  runProxy,
 	}
-	root.Flags().StringVarP(&cfgFile, "config", "c", "", "config file path (default: search in . and ~/.free-llm-proxy-router/)")
+	root.Flags().StringVarP(&cfgFile, "config", "c", "", "config file path (default: search in . and $XDG_CONFIG_HOME/free-llm-proxy-router/)")
 	root.Flags().StringVar(&host, "host", "", "override listen address (default from config: 127.0.0.1; use 0.0.0.0 to expose)")
 	root.Flags().IntVarP(&port, "port", "p", 0, "override proxy port (default from config: 8080)")
 	root.Flags().BoolVar(&allowNoAuth, "allow-no-auth", false, "allow a non-loopback --host without proxy.auth_token (access must be restricted some other way)")
@@ -68,7 +68,8 @@ func runProxy(cmd *cobra.Command, args []string) error {
 		cfg.Proxy.AllowNoAuth = true
 	}
 
-	// Load model catalog (bundled catalog.json until the first scan writes cfg.Catalog.Path)
+	// Load model catalog (bundled catalog.json until the first scan writes cfg.Catalog.Path).
+	// CatalogReadPath handles legacy fallback on the read side.
 	catPath := config.CatalogReadPath(cfg.Catalog.Path, cfgFile)
 	cat, err := catalog.Load(catPath)
 	if err != nil {
@@ -117,8 +118,8 @@ func runProxy(cmd *cobra.Command, args []string) error {
 	rateLimiter := ratelimit.NewGlobalTracker()
 	geminiTracker := ratelimit.NewGeminiTracker()
 
-	// Load persisted rate-limit usage
-	usagePath := "~/.free-llm-proxy-router/usage.json"
+	// Load persisted rate-limit usage (new location with legacy fallback)
+	usagePath := config.StateReadPath("usage.json")
 	if usage, err := ratelimit.LoadUsage(usagePath); err != nil {
 		log.Printf("usage.json unreadable (starting fresh): %v", err)
 	} else {
@@ -126,9 +127,9 @@ func runProxy(cmd *cobra.Command, args []string) error {
 		geminiTracker.Restore(usage.Gemini)
 	}
 
-	// Set up reliability tracker
+	// Set up reliability tracker (new location with legacy fallback)
 	reliabilityTracker := reliability.New()
-	relPath := "~/.free-llm-proxy-router/reliability.json"
+	relPath := config.StateReadPath("reliability.json")
 	if err := reliability.Load(reliabilityTracker, relPath); err != nil {
 		log.Printf("reliability.json not found (starting fresh): %v", err)
 	}
@@ -209,13 +210,16 @@ func runProxy(cmd *cobra.Command, args []string) error {
 
 	// Persist daily usage and reliability stats periodically and on shutdown,
 	// so a crash or kill -9 loses at most a few minutes of quota tracking.
+	// Always write to the new location ($XDG_CONFIG_HOME/free-llm-proxy-router/).
+	newUsagePath := config.StateFilePath("usage.json")
+	newRelPath := config.StateFilePath("reliability.json")
 	saveState := func() {
 		usage := rateLimiter.Snapshot()
 		usage.Gemini = geminiTracker.Snapshot()
-		if err := ratelimit.SaveUsage(usage, usagePath); err != nil {
+		if err := ratelimit.SaveUsage(usage, newUsagePath); err != nil {
 			log.Printf("saving usage: %v", err)
 		}
-		if err := reliability.Save(reliabilityTracker, relPath); err != nil {
+		if err := reliability.Save(reliabilityTracker, newRelPath); err != nil {
 			log.Printf("saving reliability: %v", err)
 		}
 	}

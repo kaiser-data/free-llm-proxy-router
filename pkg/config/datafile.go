@@ -11,8 +11,12 @@ import (
 // Search order, first existing file wins:
 //  1. ./configs/<name>              (running from a source checkout)
 //  2. <configPath dir>/<name>       (next to an explicit --config file)
-//  3. ~/.free-llm-proxy-router/<name>
+//  3. $XDG_CONFIG_HOME/free-llm-proxy-router/<name> (or ~/.config/free-llm-proxy-router/<name>)
 //  4. <executable dir>/configs/<name> (release archive layout)
+//
+// The legacy ~/.free-llm-proxy-router/<name> is intentionally NOT searched
+// here: CatalogReadPath handles legacy catalog fallback explicitly, so a
+// custom catalog path never silently resolves to the legacy file.
 //
 // If nothing is found, "configs/<name>" is returned so callers report the
 // conventional path in their error message.
@@ -21,7 +25,8 @@ func FindDataFile(name, configPath string) string {
 	if configPath != "" {
 		candidates = append(candidates, filepath.Join(filepath.Dir(configPath), name))
 	}
-	candidates = append(candidates, filepath.Join(expandHome("~/.free-llm-proxy-router"), name))
+	candidates = append(candidates, filepath.Join(NewConfigDir(), name))
+
 	if exe, err := os.Executable(); err == nil {
 		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 			exe = resolved
@@ -45,9 +50,20 @@ func fileExists(path string) bool {
 // path if it exists, otherwise the catalog.json bundled with the release
 // (so a fresh install has models before the first 'free-llm-scan update').
 // Writers and watchers must keep using the configured path.
+// Legacy fallback (~/.free-llm-proxy-router/catalog.json) applies only when
+// the configured path is the default one, and only on the read side.
 func CatalogReadPath(path, configPath string) string {
-	if fileExists(expandHome(path)) {
+	expanded := expandHome(path)
+	if fileExists(expanded) {
 		return path
+	}
+	// Legacy fallback: only if the configured path is the default one.
+	legacyPath := expandHome("~/.free-llm-proxy-router/catalog.json")
+	if expanded == DefaultCatalogPath() || expanded == legacyPath {
+		legacy := filepath.Join(OldConfigDir(), "catalog.json")
+		if fileExists(legacy) {
+			return legacy
+		}
 	}
 	if bundled := FindDataFile("catalog.json", configPath); fileExists(bundled) {
 		return bundled

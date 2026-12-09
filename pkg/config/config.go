@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -140,8 +141,9 @@ var mu sync.RWMutex
 var current *Config
 
 // Load reads the configuration from the given file path.
-// If path is empty, it searches for config.yaml in the current directory
-// and in ~/.free-llm-proxy-router/.
+// If path is empty, it searches for config.yaml in the current directory,
+// the XDG config directory ($XDG_CONFIG_HOME/free-llm-proxy-router or ~/.config/free-llm-proxy-router),
+// and the legacy directory (~/.free-llm-proxy-router/).
 //
 // Before returning, Load looks for .env and .secrets files in standard
 // locations and populates them into the dotenv map so that ResolvedAuth()
@@ -159,7 +161,8 @@ func Load(path string) (*Config, error) {
 		v.SetConfigName("config")
 		v.SetConfigType("yaml")
 		v.AddConfigPath(".")
-		v.AddConfigPath(expandHome("~/.free-llm-proxy-router"))
+		v.AddConfigPath(NewConfigDir())
+		v.AddConfigPath(OldConfigDir())
 		v.AddConfigPath("configs")
 	}
 
@@ -181,6 +184,15 @@ func Load(path string) (*Config, error) {
 				return nil, fmt.Errorf("reading bundled config %s: %w", bundled, err)
 			}
 			log.Printf("config: no config.yaml found — using bundled %s", bundled)
+		}
+	} else if path == "" {
+		// Config was found via search paths. If it came from the legacy dir
+		// and the new dir doesn't have a config yet, log a one-line hint.
+		used := v.ConfigFileUsed()
+		legacyDir := OldConfigDir()
+		newDir := NewConfigDir()
+		if strings.HasPrefix(used, legacyDir) && !fileExists(filepath.Join(newDir, "config.yaml")) {
+			log.Printf("config: found config in legacy location %s — consider moving it to %s", legacyDir, newDir)
 		}
 	}
 
@@ -272,8 +284,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("proxy.cache_ttl", 300)
 	v.SetDefault("proxy.log_level", "info")
 	v.SetDefault("proxy.strategy", "adaptive")
-	v.SetDefault("catalog.path", expandHome("~/.free-llm-proxy-router/catalog.json"))
-	v.SetDefault("catalog.enriched_path", expandHome("~/.free-llm-proxy-router/enriched.json"))
+	v.SetDefault("catalog.path", filepath.Join(NewConfigDir(), "catalog.json"))
+	v.SetDefault("catalog.enriched_path", filepath.Join(NewConfigDir(), "enriched.json"))
 	v.SetDefault("catalog.max_age_hours", 24)
 	v.SetDefault("fallback.retry_on_429", true)
 	v.SetDefault("fallback.retry_on_5xx", true)
@@ -295,6 +307,64 @@ func expandHome(path string) string {
 		return filepath.Join(home, path[2:])
 	}
 	return path
+}
+
+// ExpandHome is the public version of expandHome for use by other packages.
+func ExpandHome(path string) string {
+	return expandHome(path)
+}
+
+// FileExists reports whether the given path exists and is not a directory.
+func FileExists(path string) bool {
+	return fileExists(path)
+}
+
+// OldConfigDir returns the legacy config directory (~/.free-llm-proxy-router).
+func OldConfigDir() string {
+	return expandHome("~/.free-llm-proxy-router")
+}
+
+// NewConfigDir returns the current config directory, respecting XDG_CONFIG_HOME.
+// On all platforms: $XDG_CONFIG_HOME/free-llm-proxy-router if set, otherwise ~/.config/free-llm-proxy-router.
+// This matches the setup.sh and cron-refresh.sh scripts.
+func NewConfigDir() string {
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+		return filepath.Join(xdg, "free-llm-proxy-router")
+	}
+	return expandHome("~/.config/free-llm-proxy-router")
+}
+
+// StateFilePath returns the path to a state file (usage.json, reliability.json, etc.)
+// in the new config directory. It does NOT fall back to the legacy location;
+// writers always write to the new location.
+func StateFilePath(filename string) string {
+	return filepath.Join(NewConfigDir(), filename)
+}
+
+// StateReadPath returns the path to a state file for reading, with legacy fallback.
+// It checks the new location first, then the legacy location, and falls back to
+// the new location if neither exists (so writers create the file in the new dir).
+func StateReadPath(filename string) string {
+	newPath := StateFilePath(filename)
+	if fileExists(newPath) {
+		return newPath
+	}
+	legacyPath := filepath.Join(OldConfigDir(), filename)
+	if fileExists(legacyPath) {
+		return legacyPath
+	}
+	return newPath
+}
+
+// DefaultCatalogPath returns the default catalog path used by setDefaults.
+// This is useful for checking whether a configured path is the default one.
+func DefaultCatalogPath() string {
+	return filepath.Join(NewConfigDir(), "catalog.json")
+}
+
+// DefaultEnrichedPath returns the default enriched catalog path used by setDefaults.
+func DefaultEnrichedPath() string {
+	return filepath.Join(NewConfigDir(), "enriched.json")
 }
 
 // lookupEnv returns the value for key, checking real env vars first,
