@@ -77,14 +77,28 @@ func modelsDevProviderKey(providerID string) string {
 	return id
 }
 
+// routerAliasSegments are name segments that gateways use for their own
+// routers ("openrouter/auto", "kilo-auto/free", morph's bare "auto"), not for
+// one model. The same segment names a different router at each provider
+// (models.dev, 10 Dec 2026: "auto" ranges from 32k to 2M), so only the
+// entry's own provider block may fill it.
+var routerAliasSegments = map[string]bool{
+	"auto": true,
+	"free": true,
+}
+
 // windowFor returns the context window to use for a catalog entry's provider
 // and model-name segment: the entry's own provider block when models.dev has
-// one, otherwise the cross-provider minimum.
+// one, otherwise the cross-provider minimum. Router aliases get no
+// cross-provider fallback and stay 0 without an own entry.
 func (idx contextIndex) windowFor(providerID, seg string) int {
 	if pm := idx.byProvider[modelsDevProviderKey(providerID)]; pm != nil {
 		if cw, ok := pm[seg]; ok && cw > 0 {
 			return cw
 		}
+	}
+	if routerAliasSegments[seg] {
+		return 0
 	}
 	return idx.minWindow[seg]
 }
