@@ -100,13 +100,11 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 ## What's new
 
-Latest release: [**v0.1.14**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.14) (9 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
-
-On `main`, not yet released:
+Latest release: [**v0.1.15**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.15) (10 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
 
 - **`free-llm-scan update --no-enrich` skips the models.dev lookup**, for offline or air-gapped scans. Without the flag, an unreachable or silent models.dev is now given up on sooner (5 s to connect, 5 s for TLS, 10 s for a first response, instead of one 30 s budget), and the scan carries on without it (follow-up to [#78](https://github.com/kaiser-data/free-llm-proxy-router/pull/78), suggested by [@zedtux](https://github.com/zedtux)).
 
-In v0.1.14:
+In [v0.1.14](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.14) (9 Dec 2026):
 
 - **Config now lives in `~/.config/free-llm-proxy-router/`** (`$XDG_CONFIG_HOME/free-llm-proxy-router/` if set). The old `~/.free-llm-proxy-router/` is still read, with a one-line log hint to move it; new files are written to the new directory ([#82](https://github.com/kaiser-data/free-llm-proxy-router/pull/82), from [#50](https://github.com/kaiser-data/free-llm-proxy-router/pull/50) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
 - **GitHub Models is removed.** GitHub [retired the service](https://docs.github.com/en/github-models) on 30 July 2026. If your own `config.yaml` still has a `github-models` entry, delete it or set `enabled: false`, so no fallback attempt is spent on it.
