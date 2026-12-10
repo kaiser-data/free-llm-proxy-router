@@ -211,3 +211,40 @@ func TestWindowFor_ProviderAliases(t *testing.T) {
 		}
 	}
 }
+
+// Router aliases such as "auto" and "free" name a different router at every
+// provider (morph's "auto" is 32k, openrouter's 2M), so a provider without its
+// own entry must stay unknown rather than borrow another router's window.
+func TestWindowFor_RouterAliasesNeedOwnProvider(t *testing.T) {
+	dev := map[string]modelsDevProvider{
+		"morph": {Models: map[string]modelsDevModel{
+			"auto": {Limit: &modelsDevLimit{Context: 32000}},
+		}},
+		"openrouter": {Models: map[string]modelsDevModel{
+			"openrouter/auto": {Limit: &modelsDevLimit{Context: 2000000}},
+			"openrouter/free": {Limit: &modelsDevLimit{Context: 200000}},
+		}},
+		"orcarouter": {Models: map[string]modelsDevModel{
+			"orcarouter/free": {Limit: &modelsDevLimit{Context: 65536}},
+		}},
+		"kilo": {Models: map[string]modelsDevModel{
+			"kilo-auto/free": {Limit: &modelsDevLimit{Context: 256000}},
+		}},
+	}
+	idx := buildContextIndex(dev)
+	cases := []struct {
+		provider, seg string
+		want          int
+	}{
+		{"openrouter", "auto", 2000000},  // own entry still wins
+		{"kilo-gateway", "free", 256000}, // own entry via alias
+		{"iteracompute", "auto", 0},      // no own entry: unknown, not morph's 32k
+		{"bazaarlink", "auto", 0},        // no block at all: unknown
+		{"somegateway", "free", 0},       // not orcarouter's 65k
+	}
+	for _, c := range cases {
+		if got := idx.windowFor(c.provider, c.seg); got != c.want {
+			t.Errorf("windowFor(%q, %q) = %d, want %d", c.provider, c.seg, got, c.want)
+		}
+	}
+}
