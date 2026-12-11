@@ -397,17 +397,6 @@ providers:
       free_detect_value: "0"
     rate_limit_notes: "Free models: 20 RPM; 200 req/day for new orgs (1,000/day paying orgs), shared across all free models."
 
-  - id: onomeo
-    name: "Onomeo"
-    base_url: "https://onomeo.com/v1"
-    api_key_env: "ONOMEO_API_KEY"
-    enabled: false
-    priority: 19
-    timeout: "30s"
-    tier_type: "free"
-    # Scan: mixed (only free-model calls are covered by the allowance).
-    rate_limit_notes: "Registration. 12 req/min per key; 30 free-model calls every 5 hours per account."
-
   - id: ovh-ai
     name: "OVH AI Endpoints"
     base_url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1"
