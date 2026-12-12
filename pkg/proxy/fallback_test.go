@@ -238,6 +238,54 @@ func TestBuildBodyAttemptsDoNotShareMessages(t *testing.T) {
 	}
 }
 
+// Groq rejects a replayed assistant message that carries reasoning_content,
+// reasoning_details or annotations with a 400 ("property '…' is
+// unsupported", verified 2026-12-12; reported in #54). Reasoning models on
+// other providers return these fields and clients send them back, so a
+// multi-turn chat that fell over to Groq failed. "reasoning" is accepted.
+func TestBuildBodyStripsReplayedReasoningForGroq(t *testing.T) {
+	cfg := &config.Config{Providers: []config.ProviderConfig{
+		{ID: "groq", Enabled: true}, {ID: "openrouter", Enabled: true},
+	}}
+	fc := &FallbackChain{Cfg: cfg}
+	raw := map[string]any{
+		"model": "auto",
+		"messages": []any{
+			map[string]any{"role": "user", "content": "hi", "annotations": []any{}},
+			map[string]any{"role": "assistant", "content": "hello",
+				"reasoning":         "kept",
+				"reasoning_content": "thinking",
+				"reasoning_details": []any{map[string]any{"type": "reasoning.text", "text": "x"}},
+				"annotations":       []any{},
+			},
+			map[string]any{"role": "user", "content": "again"},
+		},
+	}
+
+	body := fc.buildBody("groq", raw, "openai/gpt-oss-20b")
+	asst := body["messages"].([]any)[1].(map[string]any)
+	for _, f := range []string{"reasoning_content", "reasoning_details", "annotations"} {
+		if _, ok := asst[f]; ok {
+			t.Errorf("groq body still carries assistant %s: %v", f, asst)
+		}
+	}
+	if asst["reasoning"] != "kept" || asst["content"] != "hello" {
+		t.Errorf("groq body lost accepted fields: %v", asst)
+	}
+	if _, ok := body["messages"].([]any)[0].(map[string]any)["annotations"]; !ok {
+		t.Errorf("only assistant messages should be touched")
+	}
+
+	// Other providers and the caller's request keep every field.
+	other := fc.buildBody("openrouter", raw, "deepseek/deepseek-r1:free")
+	if _, ok := other["messages"].([]any)[1].(map[string]any)["reasoning_content"]; !ok {
+		t.Errorf("non-groq body lost reasoning_content")
+	}
+	if _, ok := raw["messages"].([]any)[1].(map[string]any)["reasoning_content"]; !ok {
+		t.Errorf("caller's request was mutated")
+	}
+}
+
 func TestIsZeroQuota(t *testing.T) {
 	gemini := []byte(`[{"error":{"code":429,"message":"Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-nano-banana-2.1"}}]`)
 	if !isZeroQuota(gemini) {
