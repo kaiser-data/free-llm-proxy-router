@@ -100,7 +100,11 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 ## What's new
 
-Latest release: [**v0.1.16**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.16) (12 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+Latest release: [**v0.1.17**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.17) (12 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+
+- **Multi-turn chats no longer fail when they fall over to Groq.** Groq answers 400 when an earlier assistant message carries `reasoning_content`, `reasoning_details` or `annotations`, fields that reasoning models on other providers return and clients send back. The proxy now drops those three fields from requests to Groq only, and keeps `reasoning`, which Groq accepts (checked 12 Dec 2026) ([#92](https://github.com/kaiser-data/free-llm-proxy-router/pull/92), reported in [#54](https://github.com/kaiser-data/free-llm-proxy-router/issues/54) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
+
+In [v0.1.16](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.16) (12 Dec 2026):
 
 - **Router models named `auto` or `free` no longer borrow another provider's context window.** Their window depends on whichever model the router picks, so `free-llm-scan update` only fills it from the router's own models.dev entry and otherwise leaves it at 0. Before, iteracompute `Auto` and bazaarlink `auto` got a wrong 32,000 tokens from another provider's listing ([#88](https://github.com/kaiser-data/free-llm-proxy-router/pull/88)).
 - **Onomeo is removed.** Every Onomeo URL answers 404 "Application not found" (checked 11 Dec 2026). The entry was already disabled; if your own `config.yaml` still has an `onomeo` entry, delete it ([#89](https://github.com/kaiser-data/free-llm-proxy-router/pull/89)).
