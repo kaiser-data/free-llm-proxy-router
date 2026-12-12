@@ -708,6 +708,31 @@ var anthropicOnlyFields = []string{
 	"betas",
 }
 
+// groqRejectedAssistantFields are fields that reasoning models on other
+// providers return on assistant messages and clients replay, but that Groq
+// rejects with a 400 ("property 'reasoning_content' is unsupported",
+// verified 2026-12-12). Groq accepts "reasoning", so that one stays.
+var groqRejectedAssistantFields = []string{
+	"reasoning_content",
+	"reasoning_details",
+	"annotations",
+}
+
+// stripAssistantFields deletes fields from every assistant message in
+// place. Callers pass buildBody's private copy of the messages.
+func stripAssistantFields(body map[string]any, fields []string) {
+	msgs, _ := body["messages"].([]any)
+	for _, m := range msgs {
+		msg, ok := m.(map[string]any)
+		if !ok || msg["role"] != "assistant" {
+			continue
+		}
+		for _, f := range fields {
+			delete(msg, f)
+		}
+	}
+}
+
 func (fc *FallbackChain) buildBody(providerID string, raw map[string]any, modelID string) map[string]any {
 	body := copyMap(raw)
 	// copyMap is shallow: body["messages"] would still alias the client's
@@ -755,6 +780,10 @@ func (fc *FallbackChain) buildBody(providerID string, raw map[string]any, modelI
 	// Groq rejects service_tier "auto" for free-tier orgs with a 400.
 	if pc := fc.findProvider(providerID); pc != nil && pc.NativeFeatures.ServiceTier != "" {
 		body["service_tier"] = pc.NativeFeatures.ServiceTier
+	}
+
+	if providerID == "groq" {
+		stripAssistantFields(body, groqRejectedAssistantFields)
 	}
 
 	// Gemini 3.x rejects replayed tool-call history that lacks thought
