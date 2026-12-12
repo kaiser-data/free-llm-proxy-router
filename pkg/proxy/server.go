@@ -42,8 +42,9 @@ type Server struct {
 // and loaded together, so a request never sees one reload's provider
 // settings with another reload's filters.
 type configState struct {
-	cfg     *config.Config
-	filters strategy.Filters
+	cfg      *config.Config
+	filters  strategy.Filters
+	errorLog *errorLog // nil when proxy.error_log is empty
 }
 
 // config returns the running configuration.
@@ -121,7 +122,20 @@ func (s *Server) UpdateConfig(cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
-	s.conf.Store(&configState{cfg: cfg, filters: filters})
+	// Keep the open error log across reloads unless its path changed.
+	prev := s.conf.Load()
+	var elog *errorLog
+	if prev != nil && prev.errorLog != nil && prev.cfg.Proxy.ErrorLog == cfg.Proxy.ErrorLog {
+		elog = prev.errorLog
+	} else if elog, err = openErrorLog(cfg.Proxy.ErrorLog); err != nil {
+		return err
+	}
+	s.conf.Store(&configState{cfg: cfg, filters: filters, errorLog: elog})
+	if prev != nil && prev.errorLog != nil && prev.errorLog != elog {
+		// In-flight requests may still hold the old log; a write after
+		// Close is dropped (record checks f under its lock).
+		prev.errorLog.Close()
+	}
 
 	// Pre-resolve DNS for all enabled providers so the first request
 	// doesn't pay a cold DNS lookup. Runs async to avoid blocking startup/reload.
@@ -445,6 +459,7 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 		HTTPClient:         upstreamClient,
 		Stream:             req.Stream,
 		Signatures:         s.signatures,
+		ErrorLog:           conf.errorLog,
 	}
 
 	found := false
@@ -549,6 +564,7 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 		Filters:            conf.filters,
 		Stream:             req.Stream,
 		Signatures:         s.signatures,
+		ErrorLog:           conf.errorLog,
 	}
 
 	// Streaming requests go upstream as SSE; the chain still falls back on

@@ -36,6 +36,10 @@ proxy:
                        # temperature > 0 or n > 1 are never cached. The cache holds at most
                        # 16 MB (answers over 1 MB are not cached).
   log_level: "info"    # "warn" or "error" drop the per-request log lines (fewer SD-card writes)
+  error_log: ""        # Path of a JSONL file that gets one line per failed upstream call
+                       # (time, provider, model, status, reason, first 500 chars of the
+                       # error body), e.g. "~/.config/free-llm-proxy-router/errors.jsonl".
+                       # Empty = off. Rotates to <file>.1 at 5 MB.
   strategy: "adaptive" # Default strategy: adaptive, performance, speed, volume, balanced,
                         # small, tiny, coding, long_context, similar, parallel, reliable, economical
 
