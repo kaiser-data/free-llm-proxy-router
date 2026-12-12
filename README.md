@@ -100,7 +100,12 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 ## What's new
 
-Latest release: [**v0.1.15**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.15) (10 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+Latest release: [**v0.1.16**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.16) (12 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+
+- **Router models named `auto` or `free` no longer borrow another provider's context window.** Their window depends on whichever model the router picks, so `free-llm-scan update` only fills it from the router's own models.dev entry and otherwise leaves it at 0. Before, iteracompute `Auto` and bazaarlink `auto` got a wrong 32,000 tokens from another provider's listing ([#88](https://github.com/kaiser-data/free-llm-proxy-router/pull/88)).
+- **Onomeo is removed.** Every Onomeo URL answers 404 "Application not found" (checked 11 Dec 2026). The entry was already disabled; if your own `config.yaml` still has an `onomeo` entry, delete it ([#89](https://github.com/kaiser-data/free-llm-proxy-router/pull/89)).
+
+In [v0.1.15](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.15) (10 Dec 2026):
 
 - **`free-llm-scan update --no-enrich` skips the models.dev lookup**, for offline or air-gapped scans. Without the flag, an unreachable or silent models.dev is now given up on sooner (5 s to connect, 5 s for TLS, 10 s for a first response, instead of one 30 s budget), and the scan carries on without it (follow-up to [#78](https://github.com/kaiser-data/free-llm-proxy-router/pull/78), suggested by [@zedtux](https://github.com/zedtux)).
 
@@ -324,7 +329,7 @@ proxy:
 ./bin/free-llm-scan export-md     # render it as a Markdown list
 ```
 
-Context windows missing from a provider's own listing (ModelScope, …) are filled from [models.dev](https://models.dev) on every `update` — the smallest window on file wins when providers disagree, and models models.dev doesn't list stay at 0. Pass `--no-enrich` to skip the lookup (offline scans).
+Context windows missing from a provider's own listing (ModelScope, …) are filled from [models.dev](https://models.dev) on every `update` — the smallest window on file wins when providers disagree (router models named `auto` or `free` only take their own provider's window), and models models.dev doesn't list stay at 0. Pass `--no-enrich` to skip the lookup (offline scans).
 
 Or let one machine scan on a schedule and every other machine pull the result: see `catalog.git_sync` in the config. Before enabling a gateway that also sells paid models, check that its config entry sets `free_markers` or `free_detect_field` (see [Providers](#providers)); without one, the scan catalogs every model it lists.
 
