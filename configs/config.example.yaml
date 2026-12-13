@@ -72,6 +72,11 @@ proxy:
   #               them: from OpenRouter's supported_parameters, otherwise from
   #               the tool_call flag free-llm-scan update fills from models.dev.
   #
+  # Two checks run even with no filters configured, and drop only on known
+  # data: a request with tools skips models known not to support tools, and a
+  # model whose known context window is smaller than the prompt is skipped.
+  # Configuring context-fit or tool-calling replaces the matching check.
+  #
   # Every filter takes unknown: keep|drop (default keep) for models without
   # the metadata to decide (no context window, no tool support data). The
   # openrouter/free last-resort router is always "unknown"; with keep it still
