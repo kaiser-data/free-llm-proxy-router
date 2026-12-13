@@ -61,6 +61,11 @@ type ProxyConfig struct {
 	// Filters narrow the candidate list before strategies rank it.
 	Filters []FilterConfig `mapstructure:"filters"`
 
+	// ErrorLog is a file path. When set, every failed upstream call is
+	// appended to it as one JSON line (provider, model, status, reason,
+	// message). Empty turns it off.
+	ErrorLog string `mapstructure:"error_log"`
+
 	// Agents maps profile names to per-agent routing configuration.
 	// An agent sets model: "<profile-name>" and the proxy resolves it here.
 	Agents map[string]AgentProfile `mapstructure:"agents"`

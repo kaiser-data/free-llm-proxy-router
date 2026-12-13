@@ -100,6 +100,10 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 ## What's new
 
+On `main`, not yet released:
+
+- **Optional error log.** `proxy.error_log: <path>` writes every failed upstream call (provider, model, status, reason, error message) to a JSONL file, so you can see which models fail and why without reading the full log. Off by default; asked for in [#54](https://github.com/kaiser-data/free-llm-proxy-router/issues/54) by [@BenediktChlopik](https://github.com/BenediktChlopik).
+
 Latest release: [**v0.1.17**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.17) (12 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
 
 - **Multi-turn chats no longer fail when they fall over to Groq.** Groq answers 400 when an earlier assistant message carries `reasoning_content`, `reasoning_details` or `annotations`, fields that reasoning models on other providers return and clients send back. The proxy now drops those three fields from requests to Groq only, and keeps `reasoning`, which Groq accepts (checked 12 Dec 2026) ([#92](https://github.com/kaiser-data/free-llm-proxy-router/pull/92), reported in [#54](https://github.com/kaiser-data/free-llm-proxy-router/issues/54) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
@@ -204,6 +208,8 @@ scp -r free-llm-proxy configs/ user@board.local:~/free-llm-proxy-router/   # kee
 ```
 
 On an SD card, `proxy.log_level: "warn"` drops the per-request log lines.
+
+To see which providers and models fail and why, set `proxy.error_log` to a file path. Each failed upstream call becomes one JSON line with time, provider, model, HTTP status, the proxy's reason and the first 500 characters of the error body; the file rotates to `<file>.1` at 5 MB. The body can quote part of your request, so keep the file private (it is created with mode 600).
 
 ## Pick a strategy
 

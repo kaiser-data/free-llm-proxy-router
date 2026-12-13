@@ -52,6 +52,8 @@ type FallbackChain struct {
 	// Signatures caches Gemini thought signatures across requests; see
 	// gemini_signatures.go. Shared from the Server, never per-request.
 	Signatures *thoughtSignatureCache
+	// ErrorLog records failed upstream calls (proxy.error_log). Nil is off.
+	ErrorLog *errorLog
 }
 
 // Request is the parsed incoming chat-completions request.
@@ -540,6 +542,7 @@ func (fc *FallbackChain) callOnce(ctx context.Context, callCfg config.ProviderCo
 			log.Printf("fallback: %s reliability below 50%% — short cooldown", providerID)
 		}
 	}
+	fc.ErrorLog.record(providerID, modelID, resp, err, v.reason)
 	if resp == nil || resp.StatusCode != http.StatusTooManyRequests {
 		// A 429 is logged by cooldown429 once its cooldown is known.
 		log.Printf("fallback: %s/%s %s%s", providerID, modelID, v.reason, upstreamErrSnippet(resp, err))
