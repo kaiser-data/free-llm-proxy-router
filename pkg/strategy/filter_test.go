@@ -114,6 +114,10 @@ func TestToolCalling(t *testing.T) {
 		{"listed params without tools is a definite drop", tools, withParams("temperature"), "keep", false},
 		{"empty list is a definite drop", tools, withParams(), "keep", false},
 		{"no metadata, default keep", tools, catalog.CatalogEntry{}, "", true},
+		{"models.dev tool_call true", tools, catalog.CatalogEntry{Metadata: map[string]any{"tool_call": true}}, "drop", true},
+		{"models.dev tool_call false", tools, catalog.CatalogEntry{Metadata: map[string]any{"tool_call": false}}, "keep", false},
+		{"supported_parameters wins over tool_call", tools,
+			catalog.CatalogEntry{Metadata: map[string]any{"supported_parameters": []string{"tools"}, "tool_call": false}}, "", true},
 		{"no metadata, unknown drop", tools, catalog.CatalogEntry{}, "drop", false},
 	}
 	for _, c := range cases {

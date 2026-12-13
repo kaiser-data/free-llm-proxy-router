@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -119,7 +120,8 @@ func TestFetchContextIndex(t *testing.T) {
 	const fixture = `{
 	  "provider-a": {
 	    "models": {
-	      "org/model-x": {"limit": {"context": 131072}},
+	      "org/model-x": {"limit": {"context": 131072}, "tool_call": true,
+	                      "modalities": {"input": ["text", "image"]}},
 	      "org/limited": {}
 	    }
 	  }
@@ -130,7 +132,7 @@ func TestFetchContextIndex(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	idx, err := fetchContextIndex(context.Background(), srv.Client(), srv.URL)
+	idx, err := fetchModelsDevIndex(context.Background(), srv.Client(), srv.URL)
 	if err != nil {
 		t.Fatalf("fetchContextIndex: %v", err)
 	}
@@ -140,6 +142,9 @@ func TestFetchContextIndex(t *testing.T) {
 	if _, ok := idx.minWindow["limited"]; ok {
 		t.Error("a model without a limit block must not be indexed")
 	}
+	if c := idx.caps.all["model-x"]; c.tools != capYes || c.vision != capYes {
+		t.Errorf("caps[model-x] = %+v, want tools and vision", c)
+	}
 }
 
 func TestFetchContextIndex_NonFatalFailures(t *testing.T) {
@@ -147,7 +152,7 @@ func TestFetchContextIndex_NonFatalFailures(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer srv.Close()
-	if _, err := fetchContextIndex(context.Background(), srv.Client(), srv.URL); err == nil {
+	if _, err := fetchModelsDevIndex(context.Background(), srv.Client(), srv.URL); err == nil {
 		t.Error("a 500 from models.dev must surface as an error (the caller logs it non-fatally)")
 	}
 
@@ -155,7 +160,7 @@ func TestFetchContextIndex_NonFatalFailures(t *testing.T) {
 		_, _ = w.Write([]byte("not json"))
 	}))
 	defer bad.Close()
-	if _, err := fetchContextIndex(context.Background(), bad.Client(), bad.URL); err == nil {
+	if _, err := fetchModelsDevIndex(context.Background(), bad.Client(), bad.URL); err == nil {
 		t.Error("a malformed dump must surface as an error")
 	}
 }
@@ -245,6 +250,79 @@ func TestWindowFor_RouterAliasesNeedOwnProvider(t *testing.T) {
 	for _, c := range cases {
 		if got := idx.windowFor(c.provider, c.seg); got != c.want {
 			t.Errorf("windowFor(%q, %q) = %d, want %d", c.provider, c.seg, got, c.want)
+		}
+	}
+}
+
+func tc(v bool) *bool { return &v }
+
+func capsDump() map[string]modelsDevProvider {
+	text := &modelsDevModalities{Input: []string{"text"}}
+	image := &modelsDevModalities{Input: []string{"text", "image"}}
+	return map[string]modelsDevProvider{
+		"groq": {Models: map[string]modelsDevModel{
+			"openai/gpt-oss-20b": {ToolCall: tc(true), Modalities: text},
+		}},
+		"a": {Models: map[string]modelsDevModel{
+			"org/agreed":      {ToolCall: tc(true), Modalities: image},
+			"org/disputed":    {ToolCall: tc(true)},
+			"org/gpt-oss-20b": {ToolCall: tc(false)},
+			"x/auto":          {ToolCall: tc(true)},
+		}},
+		"b": {Models: map[string]modelsDevModel{
+			"other/agreed":   {ToolCall: tc(true), Modalities: image},
+			"other/disputed": {ToolCall: tc(false)},
+			"other/no-tools": {ToolCall: tc(false), Modalities: text},
+		}},
+	}
+}
+
+func TestCapIndex(t *testing.T) {
+	idx := buildCapIndex(capsDump())
+	cases := []struct {
+		provider, seg string
+		tools, vision capFlag
+	}{
+		{"zz", "agreed", capYes, capYes},
+		{"zz", "no-tools", capNo, capNo},
+		{"zz", "disputed", capConflict, capUnknown}, // providers disagree: unknown
+		{"groq", "gpt-oss-20b", capYes, capNo},      // own block wins over a conflict elsewhere
+		{"zz", "gpt-oss-20b", capConflict, capNo},   // no own block: groq and a disagree on tools
+		{"zz", "auto", capUnknown, capUnknown},      // router alias needs its own block
+		{"a", "auto", capYes, capUnknown},
+		{"zz", "missing", capUnknown, capUnknown},
+	}
+	for _, c := range cases {
+		got := idx.capsFor(c.provider, c.seg)
+		if got.tools != c.tools || got.vision != c.vision {
+			t.Errorf("capsFor(%s, %s) = %+v, want tools %d vision %d", c.provider, c.seg, got, c.tools, c.vision)
+		}
+	}
+}
+
+func TestFillCapabilities(t *testing.T) {
+	entries := []catalog.CatalogEntry{
+		{ProviderID: "zz", ModelID: "o/agreed"},
+		{ProviderID: "zz", ModelID: "o/no-tools", Metadata: map[string]any{"pricing": "0"}},
+		{ProviderID: "zz", ModelID: "o/disputed"},
+		{ProviderID: "openrouter", ModelID: "o/no-tools",
+			Metadata: map[string]any{"supported_parameters": []string{"tools"}}},
+		{ProviderID: "zz", ModelID: "o/agreed", Metadata: map[string]any{MetaToolCall: false}},
+	}
+	tools, vision := FillCapabilities(entries, buildCapIndex(capsDump()))
+	if tools != 2 || vision != 4 {
+		t.Errorf("filled tools %d vision %d, want 2 and 4", tools, vision)
+	}
+	want := []map[string]any{
+		{MetaToolCall: true, MetaVision: true},
+		{"pricing": "0", MetaToolCall: false, MetaVision: false},
+		nil, // disputed tools, no vision data
+		{"supported_parameters": []string{"tools"}, MetaVision: false}, // provider list kept, no tool_call added
+		{MetaToolCall: false, MetaVision: true},                        // existing value kept
+	}
+	for i, w := range want {
+		if !reflect.DeepEqual(entries[i].Metadata, w) {
+			t.Errorf("entries[%d].Metadata = %v, want %v", i, entries[i].Metadata, w)
 		}
 	}
 }
