@@ -102,6 +102,7 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 On `main`, not yet released:
 
+- **Models that certainly can't serve a request are skipped, even with no filters configured.** A request with tools skips models known not to support tools, and a model whose known context window is smaller than the prompt is skipped. Models with no data are still tried, so these checks never empty the list on their own. Configuring `context-fit` or `tool-calling` replaces the matching check. Without configured filters and tools, the check costs about 1 µs per request on the 1,134-model catalog (Apple M2, 13 Dec 2026). From [#56](https://github.com/kaiser-data/free-llm-proxy-router/issues/56) by [@BenediktChlopik](https://github.com/BenediktChlopik).
 - **Tool support for most models, not just OpenRouter's.** `free-llm-scan update` now records whether each model can call tools (and whether it takes images) from [models.dev](https://models.dev), so the `tool-calling` filter can skip models known not to support tools instead of treating them as unknown. On the bundled catalog that is 752 of 1,134 models (649 with tools, 103 without; models.dev, 13 Dec 2026), up from the 13 OpenRouter lists. When models.dev providers disagree about a model, it stays unknown. Asked for in [#56](https://github.com/kaiser-data/free-llm-proxy-router/issues/56) by [@BenediktChlopik](https://github.com/BenediktChlopik).
 - **Optional error log.** `proxy.error_log: <path>` writes every failed upstream call (provider, model, status, reason, error message) to a JSONL file, so you can see which models fail and why without reading the full log. Off by default; asked for in [#54](https://github.com/kaiser-data/free-llm-proxy-router/issues/54) by [@BenediktChlopik](https://github.com/BenediktChlopik).
 
@@ -256,6 +257,8 @@ proxy:
     - name: tool-calling     # requests with tools skip models known not to support them
       unknown: keep          # keep (default) or drop models without that metadata
 ```
+
+Two checks run even without any `filters:` entry: requests with tools skip models known not to support tools, and models whose known context window is smaller than the prompt are skipped. Unknown models are kept; configuring `context-fit` or `tool-calling` replaces the matching check with your settings.
 
 Tool support comes from OpenRouter's own model list, or else from models.dev (filled in by `free-llm-scan update`); a model neither one covers is "unknown". If no model is left, the `openrouter/free` router still runs where unknowns are kept (with `require_parameters` for tool requests); otherwise the client gets a `400 no_model_fits_request`, since a retry would fail the same way. Filters are checked at startup and on reload, so a typo stops the proxy instead of failing requests.
 
