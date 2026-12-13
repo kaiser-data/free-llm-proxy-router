@@ -135,30 +135,32 @@ func updateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&allProviders, "all-providers", false,
 		"also scan providers disabled in the config (some catalogs need no API key)")
 	cmd.Flags().BoolVar(&noEnrich, "no-enrich", false,
-		"skip filling missing context windows from models.dev (offline or air-gapped scans)")
+		"skip filling missing context windows and capabilities from models.dev (offline or air-gapped scans)")
 	return cmd
 }
 
-// enrichFn fills missing context windows; a variable so tests can check that
-// --no-enrich never reaches the network.
-var enrichFn = scan.EnrichContextWindows
+// enrichFn fills missing context windows and capabilities; a variable so
+// tests can check that --no-enrich never reaches the network.
+var enrichFn = scan.EnrichFromModelsDev
 
 // enrichCatalog fills missing context windows from models.dev (SST's public
 // model database): providers whose /models listing carries no context length
 // (ModelScope, …) would otherwise stay at 0, and their models deprioritised
 // as unknown-window last resorts. Matching is conservative — the model-name
 // segment (the part of the ID after the namespace) must exist in models.dev;
-// unmatched entries stay 0. A models.dev outage never fails the scan, and
+// unmatched entries stay 0. Tool-calling and image-input support are filled
+// into entry metadata the same way (see scan.FillCapabilities). A models.dev outage never fails the scan, and
 // skip (--no-enrich) leaves the entries as the providers reported them.
 func enrichCatalog(ctx context.Context, entries []catalog.CatalogEntry, skip bool) {
 	if skip {
 		log.Printf("enrich: skipped (--no-enrich)")
 		return
 	}
-	if filled, err := enrichFn(ctx, nil, entries); err != nil {
+	if res, err := enrichFn(ctx, nil, entries); err != nil {
 		log.Printf("enrich: models.dev unavailable (non-fatal): %v", err)
-	} else if filled > 0 {
-		log.Printf("enrich: filled %d context windows from models.dev", filled)
+	} else {
+		log.Printf("enrich: filled from models.dev: %d context windows, %d tool-calling, %d image-input",
+			res.ContextWindows, res.ToolCall, res.Vision)
 	}
 }
 

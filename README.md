@@ -102,6 +102,7 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 On `main`, not yet released:
 
+- **Tool support for most models, not just OpenRouter's.** `free-llm-scan update` now records whether each model can call tools (and whether it takes images) from [models.dev](https://models.dev), so the `tool-calling` filter can skip models known not to support tools instead of treating them as unknown. On the bundled catalog that is 752 of 1,134 models (649 with tools, 103 without; models.dev, 13 Dec 2026), up from the 13 OpenRouter lists. When models.dev providers disagree about a model, it stays unknown. Asked for in [#56](https://github.com/kaiser-data/free-llm-proxy-router/issues/56) by [@BenediktChlopik](https://github.com/BenediktChlopik).
 - **Optional error log.** `proxy.error_log: <path>` writes every failed upstream call (provider, model, status, reason, error message) to a JSONL file, so you can see which models fail and why without reading the full log. Off by default; asked for in [#54](https://github.com/kaiser-data/free-llm-proxy-router/issues/54) by [@BenediktChlopik](https://github.com/BenediktChlopik).
 
 Latest release: [**v0.1.17**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.17) (12 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
@@ -256,7 +257,7 @@ proxy:
       unknown: keep          # keep (default) or drop models without that metadata
 ```
 
-Only OpenRouter reports tool support today, so other providers' models are "unknown". If no model is left, the `openrouter/free` router still runs where unknowns are kept (with `require_parameters` for tool requests); otherwise the client gets a `400 no_model_fits_request`, since a retry would fail the same way. Filters are checked at startup and on reload, so a typo stops the proxy instead of failing requests.
+Tool support comes from OpenRouter's own model list, or else from models.dev (filled in by `free-llm-scan update`); a model neither one covers is "unknown". If no model is left, the `openrouter/free` router still runs where unknowns are kept (with `require_parameters` for tool requests); otherwise the client gets a `400 no_model_fits_request`, since a retry would fail the same way. Filters are checked at startup and on reload, so a typo stops the proxy instead of failing requests.
 
 ## Providers
 
@@ -339,7 +340,7 @@ proxy:
 ./bin/free-llm-scan export-md     # render it as a Markdown list
 ```
 
-Context windows missing from a provider's own listing (ModelScope, …) are filled from [models.dev](https://models.dev) on every `update` — the smallest window on file wins when providers disagree (router models named `auto` or `free` only take their own provider's window), and models models.dev doesn't list stay at 0. Pass `--no-enrich` to skip the lookup (offline scans).
+Context windows missing from a provider's own listing (ModelScope, …) are filled from [models.dev](https://models.dev) on every `update` — the smallest window on file wins when providers disagree (router models named `auto` or `free` only take their own provider's window), and models models.dev doesn't list stay at 0. The same lookup records tool-calling and image-input support in each model's metadata (`tool_call`, `vision`): the model's own provider block wins, otherwise only a value every provider agrees on is used, and OpenRouter's own `supported_parameters` is never overridden. Pass `--no-enrich` to skip the lookup (offline scans).
 
 Or let one machine scan on a schedule and every other machine pull the result: see `catalog.git_sync` in the config. Before enabling a gateway that also sells paid models, check that its config entry sets `free_markers` or `free_detect_field` (see [Providers](#providers)); without one, the scan catalogs every model it lists.
 

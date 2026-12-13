@@ -69,10 +69,11 @@ proxy:
   # context-fit:  drops models whose context window cannot hold
   #               (prompt + max_tokens) * margin. margin: >= 1, default 1.2.
   # tool-calling: for requests with tools, drops models known not to support
-  #               them. Only OpenRouter reports this today.
+  #               them: from OpenRouter's supported_parameters, otherwise from
+  #               the tool_call flag free-llm-scan update fills from models.dev.
   #
   # Every filter takes unknown: keep|drop (default keep) for models without
-  # the metadata to decide (no context window, no supported_parameters). The
+  # the metadata to decide (no context window, no tool support data). The
   # openrouter/free last-resort router is always "unknown"; with keep it still
   # runs, and for tool requests it is sent require_parameters so OpenRouter
   # only routes to providers that support tools.

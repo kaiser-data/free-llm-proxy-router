@@ -180,8 +180,9 @@ func (f *contextFitFilter) Judge(req Request, e catalog.CatalogEntry) Verdict {
 }
 
 // toolCallingFilter drops models that cannot call tools when the request
-// carries tools. It reads OpenRouter's supported_parameters; other providers
-// do not report it yet, so their models are Unknown.
+// carries tools. It reads the provider's own supported_parameters
+// (OpenRouter) first, then the "tool_call" flag free-llm-scan fills from
+// models.dev. A model with neither is Unknown.
 type toolCallingFilter struct{}
 
 func newToolCallingFilter(settings map[string]any) (Filter, error) {
@@ -199,6 +200,12 @@ func (toolCallingFilter) Judge(req Request, e catalog.CatalogEntry) Verdict {
 	}
 	params, ok := supportedParameters(e)
 	if !ok {
+		switch e.Metadata["tool_call"] {
+		case true:
+			return Keep
+		case false:
+			return Drop
+		}
 		return Unknown
 	}
 	for _, p := range params {
