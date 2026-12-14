@@ -1,0 +1,10 @@
+{
+  "name": "free-llm-proxy-router",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Helper scripts (pnpm) around the Go free-llm-proxy-router. Not a Node project: no dependencies.",
+  "scripts": {
+    "up": "bash scripts/up.sh",
+    "dev": "bash scripts/dev.sh"
+  }
+}
