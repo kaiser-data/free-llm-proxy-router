@@ -15,7 +15,8 @@ func authMiddleware(token string, next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := r.Header.Get("Authorization")
-		if got == "Bearer "+token || got == token {
+		// "api-key" is how Azure OpenAI clients send it.
+		if got == "Bearer "+token || got == token || r.Header.Get("api-key") == token {
 			next.ServeHTTP(w, r)
 			return
 		}

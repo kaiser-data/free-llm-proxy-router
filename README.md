@@ -333,6 +333,18 @@ Context windows missing from a provider's own listing (ModelScope, …) are fill
 
 Or let one machine scan on a schedule and every other machine pull the result: see `catalog.git_sync` in the config. Before enabling a gateway that also sells paid models, check that its config entry sets `free_markers` or `free_detect_field` (see [Providers](#providers)); without one, the scan catalogs every model it lists.
 
+## Cursor
+
+`scripts/cursor-proxy.sh` scans the providers, keeps the fastest free models that pass a tool-call bug fix, a code-reading question and a Cursor-sized prompt, then starts the proxy with automatic fallback between them. To pick again, delete `~/.config/free-llm-proxy-router/cursor/cursor.yaml`.
+
+In Cursor (Settings → Models → Azure OpenAI):
+
+- **Base URL**: the public HTTPS address of the proxy, without a path. Cursor calls it from its own servers, so `localhost` does not work: you need a tunnel that supports streaming. Cloudflare quick tunnels (`trycloudflare.com`) do not support Server-Sent Events; use a named tunnel on your own domain: `scripts/cursor-tunnel.sh llm.example.com` sets one up and starts the proxy behind it.
+- **Deployment name**: `jpcode` (also add it as a custom model)
+- **API key**: the content of `~/.config/free-llm-proxy-router/cursor/token`
+
+Your prompts and code are sent to the free providers, so check their data policies first.
+
 ## API
 
 | Endpoint | Does |
