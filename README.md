@@ -100,17 +100,30 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 ## What's new
 
-Latest release: [**v0.1.14**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.14) (9 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+Latest release: [**v0.1.18**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.18) (13 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
 
-On `main`, not yet released:
+- **Models that certainly can't serve a request are skipped, even with no filters configured.** A request with tools skips models known not to support tools, and a model whose known context window is smaller than the prompt is skipped. Models with no data are still tried, so these checks never empty the list on their own. Configuring `context-fit` or `tool-calling` replaces the matching check. Without configured filters and tools, the check costs about 1 µs per request on the 1,134-model catalog (Apple M2, 13 Dec 2026) ([#96](https://github.com/kaiser-data/free-llm-proxy-router/pull/96), from [#56](https://github.com/kaiser-data/free-llm-proxy-router/issues/56) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
+- **Tool support for most models, not just OpenRouter's.** `free-llm-scan update` now records whether each model can call tools (and whether it takes images) from [models.dev](https://models.dev), so the `tool-calling` filter can skip models known not to support tools instead of treating them as unknown. On the bundled catalog that is 752 of 1,134 models (649 with tools, 103 without; models.dev, 13 Dec 2026), up from the 13 OpenRouter lists. When models.dev providers disagree about a model, it stays unknown ([#95](https://github.com/kaiser-data/free-llm-proxy-router/pull/95), asked for in [#56](https://github.com/kaiser-data/free-llm-proxy-router/issues/56) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
+- **Optional error log.** `proxy.error_log: <path>` writes every failed upstream call (provider, model, status, reason, error message) to a JSONL file, so you can see which models fail and why without reading the full log. Off by default ([#94](https://github.com/kaiser-data/free-llm-proxy-router/pull/94), asked for in [#54](https://github.com/kaiser-data/free-llm-proxy-router/issues/54) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
+
+In [v0.1.17](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.17) (12 Dec 2026):
+
+- **Multi-turn chats no longer fail when they fall over to Groq.** Groq answers 400 when an earlier assistant message carries `reasoning_content`, `reasoning_details` or `annotations`, fields that reasoning models on other providers return and clients send back. The proxy now drops those three fields from requests to Groq only, and keeps `reasoning`, which Groq accepts (checked 12 Dec 2026) ([#92](https://github.com/kaiser-data/free-llm-proxy-router/pull/92), reported in [#54](https://github.com/kaiser-data/free-llm-proxy-router/issues/54) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
+
+In [v0.1.16](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.16) (12 Dec 2026):
+
+- **Router models named `auto` or `free` no longer borrow another provider's context window.** Their window depends on whichever model the router picks, so `free-llm-scan update` only fills it from the router's own models.dev entry and otherwise leaves it at 0. Before, iteracompute `Auto` and bazaarlink `auto` got a wrong 32,000 tokens from another provider's listing ([#88](https://github.com/kaiser-data/free-llm-proxy-router/pull/88)).
+- **Onomeo is removed.** Every Onomeo URL answers 404 "Application not found" (checked 11 Dec 2026). The entry was already disabled; if your own `config.yaml` still has an `onomeo` entry, delete it ([#89](https://github.com/kaiser-data/free-llm-proxy-router/pull/89)).
+
+In [v0.1.15](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.15) (10 Dec 2026):
 
 - **`free-llm-scan update --no-enrich` skips the models.dev lookup**, for offline or air-gapped scans. Without the flag, an unreachable or silent models.dev is now given up on sooner (5 s to connect, 5 s for TLS, 10 s for a first response, instead of one 30 s budget), and the scan carries on without it (follow-up to [#78](https://github.com/kaiser-data/free-llm-proxy-router/pull/78), suggested by [@zedtux](https://github.com/zedtux)).
 
-In v0.1.14:
+In [v0.1.14](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.14) (9 Dec 2026):
 
 - **Config now lives in `~/.config/free-llm-proxy-router/`** (`$XDG_CONFIG_HOME/free-llm-proxy-router/` if set). The old `~/.free-llm-proxy-router/` is still read, with a one-line log hint to move it; new files are written to the new directory ([#82](https://github.com/kaiser-data/free-llm-proxy-router/pull/82), from [#50](https://github.com/kaiser-data/free-llm-proxy-router/pull/50) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
 - **GitHub Models is removed.** GitHub [retired the service](https://docs.github.com/en/github-models) on 30 July 2026. If your own `config.yaml` still has a `github-models` entry, delete it or set `enabled: false`, so no fallback attempt is spent on it.
-- **`free-llm-scan update` fills missing context windows** from [models.dev](https://models.dev), so `context-fit` and `long_context` can size models whose provider lists no window: 546 of 822 in the bundled catalog (7 Dec 2026). It uses the provider's own entry if there is one, also where models.dev names the provider differently ([#84](https://github.com/kaiser-data/free-llm-proxy-router/pull/84)), otherwise the smallest window listed ([#78](https://github.com/kaiser-data/free-llm-proxy-router/pull/78), by [@zedtux](https://github.com/zedtux)).
+- **`free-llm-scan update` fills missing context windows** from [models.dev](https://models.dev), so `context-fit` and `long_context` can size models whose provider lists no window: 537 of 822 in the bundled catalog (12 Dec 2026). It uses the provider's own entry if there is one, also where models.dev names the provider differently ([#84](https://github.com/kaiser-data/free-llm-proxy-router/pull/84)), otherwise the smallest window listed ([#78](https://github.com/kaiser-data/free-llm-proxy-router/pull/78), by [@zedtux](https://github.com/zedtux)).
 - **`fallback.max_models_per_provider` sets how many models of one provider a request tries** before moving on (default 3, as before; `0` walks every ranked model of the provider) ([#77](https://github.com/kaiser-data/free-llm-proxy-router/pull/77), by [@zedtux](https://github.com/zedtux)).
 
 In [v0.1.13](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.13) (4 Dec 2026):
@@ -198,6 +211,8 @@ scp -r free-llm-proxy configs/ user@board.local:~/free-llm-proxy-router/   # kee
 
 On an SD card, `proxy.log_level: "warn"` drops the per-request log lines.
 
+To see which providers and models fail and why, set `proxy.error_log` to a file path. Each failed upstream call becomes one JSON line with time, provider, model, HTTP status, the proxy's reason and the first 500 characters of the error body; the file rotates to `<file>.1` at 5 MB. The body can quote part of your request, so keep the file private (it is created with mode 600).
+
 ## Pick a strategy
 
 Put a strategy name in the `model` field, or set the default in `config.yaml`:
@@ -243,7 +258,9 @@ proxy:
       unknown: keep          # keep (default) or drop models without that metadata
 ```
 
-Only OpenRouter reports tool support today, so other providers' models are "unknown". If no model is left, the `openrouter/free` router still runs where unknowns are kept (with `require_parameters` for tool requests); otherwise the client gets a `400 no_model_fits_request`, since a retry would fail the same way. Filters are checked at startup and on reload, so a typo stops the proxy instead of failing requests.
+Two checks run even without any `filters:` entry: requests with tools skip models known not to support tools, and models whose known context window is smaller than the prompt are skipped. Unknown models are kept; configuring `context-fit` or `tool-calling` replaces the matching check with your settings.
+
+Tool support comes from OpenRouter's own model list, or else from models.dev (filled in by `free-llm-scan update`); a model neither one covers is "unknown". If no model is left, the `openrouter/free` router still runs where unknowns are kept (with `require_parameters` for tool requests); otherwise the client gets a `400 no_model_fits_request`, since a retry would fail the same way. Filters are checked at startup and on reload, so a typo stops the proxy instead of failing requests.
 
 ## Providers
 
@@ -326,7 +343,7 @@ proxy:
 ./bin/free-llm-scan export-md     # render it as a Markdown list
 ```
 
-Context windows missing from a provider's own listing (ModelScope, …) are filled from [models.dev](https://models.dev) on every `update` — the smallest window on file wins when providers disagree, and models models.dev doesn't list stay at 0. Pass `--no-enrich` to skip the lookup (offline scans).
+Context windows missing from a provider's own listing (ModelScope, …) are filled from [models.dev](https://models.dev) on every `update` — the smallest window on file wins when providers disagree (router models named `auto` or `free` only take their own provider's window), and models models.dev doesn't list stay at 0. The same lookup records tool-calling and image-input support in each model's metadata (`tool_call`, `vision`): the model's own provider block wins, otherwise only a value every provider agrees on is used, and OpenRouter's own `supported_parameters` is never overridden. Pass `--no-enrich` to skip the lookup (offline scans).
 
 Or let one machine scan on a schedule and every other machine pull the result: see `catalog.git_sync` in the config. Before enabling a gateway that also sells paid models, check that its config entry sets `free_markers` or `free_detect_field` (see [Providers](#providers)); without one, the scan catalogs every model it lists.
 
@@ -420,6 +437,7 @@ Thank you to everyone who has helped make this better. Every report, review and 
   - **model filters** for context fit and tool calling ([#26](https://github.com/kaiser-data/free-llm-proxy-router/pull/26), merged in [#38](https://github.com/kaiser-data/free-llm-proxy-router/pull/38)), which started with their request for intelligent model routing ([#13](https://github.com/kaiser-data/free-llm-proxy-router/issues/13));
   - empty-completion detection, so a `200` with no content is never passed off as an answer ([#14](https://github.com/kaiser-data/free-llm-proxy-router/issues/14), [#16](https://github.com/kaiser-data/free-llm-proxy-router/pull/16), [#17](https://github.com/kaiser-data/free-llm-proxy-router/pull/17));
   - new free providers ([#12](https://github.com/kaiser-data/free-llm-proxy-router/pull/12), [#15](https://github.com/kaiser-data/free-llm-proxy-router/pull/15));
+  - the bug reports and requests behind the Groq replay fix ([#92](https://github.com/kaiser-data/free-llm-proxy-router/pull/92)), the error log ([#94](https://github.com/kaiser-data/free-llm-proxy-router/pull/94)) and tool support from models.dev with built-in fit checks ([#95](https://github.com/kaiser-data/free-llm-proxy-router/pull/95), [#96](https://github.com/kaiser-data/free-llm-proxy-router/pull/96)), in [#54](https://github.com/kaiser-data/free-llm-proxy-router/issues/54) and [#56](https://github.com/kaiser-data/free-llm-proxy-router/issues/56);
   - answering other users in the issue tracker ([#1](https://github.com/kaiser-data/free-llm-proxy-router/issues/1)).
 - [@oomplay](https://github.com/oomplay): the first UnoRouter integration and the idea of canonical model aliases ([#2](https://github.com/kaiser-data/free-llm-proxy-router/pull/2)).
 - [@Ludwik900](https://github.com/Ludwik900): the first bug report, a scan that found no models ([#1](https://github.com/kaiser-data/free-llm-proxy-router/issues/1)). It showed that a scan without a config still reported success with 0 entries.

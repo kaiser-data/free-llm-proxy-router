@@ -52,6 +52,8 @@ type FallbackChain struct {
 	// Signatures caches Gemini thought signatures across requests; see
 	// gemini_signatures.go. Shared from the Server, never per-request.
 	Signatures *thoughtSignatureCache
+	// ErrorLog records failed upstream calls (proxy.error_log). Nil is off.
+	ErrorLog *errorLog
 }
 
 // Request is the parsed incoming chat-completions request.
@@ -540,6 +542,7 @@ func (fc *FallbackChain) callOnce(ctx context.Context, callCfg config.ProviderCo
 			log.Printf("fallback: %s reliability below 50%% — short cooldown", providerID)
 		}
 	}
+	fc.ErrorLog.record(providerID, modelID, resp, err, v.reason)
 	if resp == nil || resp.StatusCode != http.StatusTooManyRequests {
 		// A 429 is logged by cooldown429 once its cooldown is known.
 		log.Printf("fallback: %s/%s %s%s", providerID, modelID, v.reason, upstreamErrSnippet(resp, err))
@@ -708,6 +711,31 @@ var anthropicOnlyFields = []string{
 	"betas",
 }
 
+// groqRejectedAssistantFields are fields that reasoning models on other
+// providers return on assistant messages and clients replay, but that Groq
+// rejects with a 400 ("property 'reasoning_content' is unsupported",
+// verified 2026-12-12). Groq accepts "reasoning", so that one stays.
+var groqRejectedAssistantFields = []string{
+	"reasoning_content",
+	"reasoning_details",
+	"annotations",
+}
+
+// stripAssistantFields deletes fields from every assistant message in
+// place. Callers pass buildBody's private copy of the messages.
+func stripAssistantFields(body map[string]any, fields []string) {
+	msgs, _ := body["messages"].([]any)
+	for _, m := range msgs {
+		msg, ok := m.(map[string]any)
+		if !ok || msg["role"] != "assistant" {
+			continue
+		}
+		for _, f := range fields {
+			delete(msg, f)
+		}
+	}
+}
+
 func (fc *FallbackChain) buildBody(providerID string, raw map[string]any, modelID string) map[string]any {
 	body := copyMap(raw)
 	// copyMap is shallow: body["messages"] would still alias the client's
@@ -755,6 +783,10 @@ func (fc *FallbackChain) buildBody(providerID string, raw map[string]any, modelI
 	// Groq rejects service_tier "auto" for free-tier orgs with a 400.
 	if pc := fc.findProvider(providerID); pc != nil && pc.NativeFeatures.ServiceTier != "" {
 		body["service_tier"] = pc.NativeFeatures.ServiceTier
+	}
+
+	if providerID == "groq" {
+		stripAssistantFields(body, groqRejectedAssistantFields)
 	}
 
 	// Gemini 3.x rejects replayed tool-call history that lacks thought

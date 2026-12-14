@@ -36,6 +36,10 @@ proxy:
                        # temperature > 0 or n > 1 are never cached. The cache holds at most
                        # 16 MB (answers over 1 MB are not cached).
   log_level: "info"    # "warn" or "error" drop the per-request log lines (fewer SD-card writes)
+  error_log: ""        # Path of a JSONL file that gets one line per failed upstream call
+                       # (time, provider, model, status, reason, first 500 chars of the
+                       # error body), e.g. "~/.config/free-llm-proxy-router/errors.jsonl".
+                       # Empty = off. Rotates to <file>.1 at 5 MB.
   strategy: "adaptive" # Default strategy: adaptive, performance, speed, volume, balanced,
                         # small, tiny, coding, long_context, similar, parallel, reliable, economical
 
@@ -65,10 +69,16 @@ proxy:
   # context-fit:  drops models whose context window cannot hold
   #               (prompt + max_tokens) * margin. margin: >= 1, default 1.2.
   # tool-calling: for requests with tools, drops models known not to support
-  #               them. Only OpenRouter reports this today.
+  #               them: from OpenRouter's supported_parameters, otherwise from
+  #               the tool_call flag free-llm-scan update fills from models.dev.
+  #
+  # Two checks run even with no filters configured, and drop only on known
+  # data: a request with tools skips models known not to support tools, and a
+  # model whose known context window is smaller than the prompt is skipped.
+  # Configuring context-fit or tool-calling replaces the matching check.
   #
   # Every filter takes unknown: keep|drop (default keep) for models without
-  # the metadata to decide (no context window, no supported_parameters). The
+  # the metadata to decide (no context window, no tool support data). The
   # openrouter/free last-resort router is always "unknown"; with keep it still
   # runs, and for tool requests it is sent require_parameters so OpenRouter
   # only routes to providers that support tools.
@@ -396,17 +406,6 @@ providers:
       free_detect_field: "input_price"
       free_detect_value: "0"
     rate_limit_notes: "Free models: 20 RPM; 200 req/day for new orgs (1,000/day paying orgs), shared across all free models."
-
-  - id: onomeo
-    name: "Onomeo"
-    base_url: "https://onomeo.com/v1"
-    api_key_env: "ONOMEO_API_KEY"
-    enabled: false
-    priority: 19
-    timeout: "30s"
-    tier_type: "free"
-    # Scan: mixed (only free-model calls are covered by the allowance).
-    rate_limit_notes: "Registration. 12 req/min per key; 30 free-model calls every 5 hours per account."
 
   - id: ovh-ai
     name: "OVH AI Endpoints"

@@ -23,10 +23,17 @@ type modelsDevLimit struct {
 	Context int `json:"context"`
 }
 
-// modelsDevModel is one model entry of the models.dev dump. The limit block
-// may be absent; Context is a token count.
+// modelsDevModalities lists the input and output kinds a model accepts.
+type modelsDevModalities struct {
+	Input []string `json:"input"`
+}
+
+// modelsDevModel is one model entry of the models.dev dump. Every field may
+// be absent; Context is a token count.
 type modelsDevModel struct {
-	Limit *modelsDevLimit `json:"limit,omitempty"`
+	Limit      *modelsDevLimit      `json:"limit,omitempty"`
+	ToolCall   *bool                `json:"tool_call,omitempty"`
+	Modalities *modelsDevModalities `json:"modalities,omitempty"`
 }
 
 // modelsDevProvider is one provider block of the models.dev dump.
@@ -77,14 +84,28 @@ func modelsDevProviderKey(providerID string) string {
 	return id
 }
 
+// routerAliasSegments are name segments that gateways use for their own
+// routers ("openrouter/auto", "kilo-auto/free", morph's bare "auto"), not for
+// one model. The same segment names a different router at each provider
+// (models.dev, 10 Dec 2026: "auto" ranges from 32k to 2M), so only the
+// entry's own provider block may fill it.
+var routerAliasSegments = map[string]bool{
+	"auto": true,
+	"free": true,
+}
+
 // windowFor returns the context window to use for a catalog entry's provider
 // and model-name segment: the entry's own provider block when models.dev has
-// one, otherwise the cross-provider minimum.
+// one, otherwise the cross-provider minimum. Router aliases get no
+// cross-provider fallback and stay 0 without an own entry.
 func (idx contextIndex) windowFor(providerID, seg string) int {
 	if pm := idx.byProvider[modelsDevProviderKey(providerID)]; pm != nil {
 		if cw, ok := pm[seg]; ok && cw > 0 {
 			return cw
 		}
+	}
+	if routerAliasSegments[seg] {
+		return 0
 	}
 	return idx.minWindow[seg]
 }
@@ -132,6 +153,116 @@ func buildContextIndex(dev map[string]modelsDevProvider) contextIndex {
 	return idx
 }
 
+// capFlag is what models.dev says about one capability of a model name.
+type capFlag uint8
+
+const (
+	capUnknown  capFlag = iota // not reported
+	capYes                     // reported as supported
+	capNo                      // reported as not supported
+	capConflict                // reported both ways; treated as unknown
+)
+
+// add folds one more report into f.
+func (f capFlag) add(v bool) capFlag {
+	next := capNo
+	if v {
+		next = capYes
+	}
+	switch f {
+	case capUnknown:
+		return next
+	case next:
+		return f
+	}
+	return capConflict
+}
+
+// known reports whether f settles the capability, and which way.
+func (f capFlag) known() (supported, ok bool) {
+	return f == capYes, f == capYes || f == capNo
+}
+
+// devCaps is the tool-calling and image-input support models.dev reports for
+// one model name.
+type devCaps struct {
+	tools, vision capFlag
+}
+
+func (c devCaps) add(m modelsDevModel) devCaps {
+	if m.ToolCall != nil {
+		c.tools = c.tools.add(*m.ToolCall)
+	}
+	if m.Modalities != nil && m.Modalities.Input != nil {
+		image := false
+		for _, in := range m.Modalities.Input {
+			if in == "image" {
+				image = true
+				break
+			}
+		}
+		c.vision = c.vision.add(image)
+	}
+	return c
+}
+
+// capIndex maps a name segment to the capabilities models.dev reports, per
+// provider block and across all providers. Unlike context windows there is
+// no safe side to round to: a wrong "no tools" drops a model that works, a
+// wrong "tools" lets one through that fails. So a segment that providers
+// report both ways stays unknown (capConflict) instead of taking a minimum.
+// models.dev, 13 Dec 2026: 118 of 2751 segments disagree on tool_call.
+type capIndex struct {
+	byProvider map[string]map[string]devCaps
+	all        map[string]devCaps
+}
+
+func buildCapIndex(dev map[string]modelsDevProvider) capIndex {
+	idx := capIndex{
+		byProvider: make(map[string]map[string]devCaps),
+		all:        make(map[string]devCaps),
+	}
+	for name, p := range dev {
+		provider := strings.ToLower(name)
+		for id, m := range p.Models {
+			seg := nameSegment(id)
+			if seg == "" || (m.ToolCall == nil && m.Modalities == nil) {
+				continue
+			}
+			pm := idx.byProvider[provider]
+			if pm == nil {
+				pm = make(map[string]devCaps)
+				idx.byProvider[provider] = pm
+			}
+			pm[seg] = pm[seg].add(m)
+			idx.all[seg] = idx.all[seg].add(m)
+		}
+	}
+	return idx
+}
+
+// capsFor returns the capabilities for a catalog entry's provider and
+// model-name segment: the entry's own provider block when models.dev has
+// one, otherwise what all providers agree on. Router aliases get no
+// cross-provider fallback, as in windowFor.
+func (idx capIndex) capsFor(providerID, seg string) devCaps {
+	if pm := idx.byProvider[modelsDevProviderKey(providerID)]; pm != nil {
+		if c, ok := pm[seg]; ok {
+			return c
+		}
+	}
+	if routerAliasSegments[seg] {
+		return devCaps{}
+	}
+	return idx.all[seg]
+}
+
+// modelsDevIndex is everything the scanner takes from one models.dev dump.
+type modelsDevIndex struct {
+	contextIndex
+	caps capIndex
+}
+
 // newModelsDevClient returns the default client for the models.dev fetch.
 // An unreachable or stalled models.dev fails within seconds (5 s to connect
 // or finish TLS, 10 s for response headers), while the overall 30 s cap
@@ -145,30 +276,30 @@ func newModelsDevClient() *http.Client {
 	return &http.Client{Transport: t, Timeout: 30 * time.Second}
 }
 
-// fetchContextIndex downloads the models.dev dump and indexes it by
+// fetchModelsDevIndex downloads the models.dev dump and indexes it by
 // model-name segment. Client may be nil for a default.
-func fetchContextIndex(ctx context.Context, client *http.Client, url string) (contextIndex, error) {
+func fetchModelsDevIndex(ctx context.Context, client *http.Client, url string) (modelsDevIndex, error) {
 	if client == nil {
 		client = newModelsDevClient()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return contextIndex{}, fmt.Errorf("models.dev request: %w", err)
+		return modelsDevIndex{}, fmt.Errorf("models.dev request: %w", err)
 	}
 	req.Header.Set("User-Agent", "free-llm-proxy-router/1.0")
 	resp, err := client.Do(req)
 	if err != nil {
-		return contextIndex{}, fmt.Errorf("fetching models.dev: %w", err)
+		return modelsDevIndex{}, fmt.Errorf("fetching models.dev: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return contextIndex{}, fmt.Errorf("models.dev returned status %d", resp.StatusCode)
+		return modelsDevIndex{}, fmt.Errorf("models.dev returned status %d", resp.StatusCode)
 	}
 	var dev map[string]modelsDevProvider
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&dev); err != nil {
-		return contextIndex{}, fmt.Errorf("decoding models.dev dump: %w", err)
+		return modelsDevIndex{}, fmt.Errorf("decoding models.dev dump: %w", err)
 	}
-	return buildContextIndex(dev), nil
+	return modelsDevIndex{contextIndex: buildContextIndex(dev), caps: buildCapIndex(dev)}, nil
 }
 
 // FillContextWindows fills every entry's missing context window (0) from the
@@ -192,12 +323,60 @@ func FillContextWindows(entries []catalog.CatalogEntry, idx contextIndex) int {
 	return filled
 }
 
-// EnrichContextWindows fills missing context windows in catalog entries from
-// models.dev (see fetchContextIndex). Client may be nil for a default.
-func EnrichContextWindows(ctx context.Context, client *http.Client, entries []catalog.CatalogEntry) (int, error) {
-	idx, err := fetchContextIndex(ctx, client, modelsDevURL)
-	if err != nil {
-		return 0, err
+// Metadata keys written by FillCapabilities. The tool-calling filter reads
+// MetaToolCall when a provider lists no supported_parameters.
+const (
+	MetaToolCall = "tool_call"
+	MetaVision   = "vision"
+)
+
+// FillCapabilities records tool-calling and image-input support from the
+// index in each entry's metadata (MetaToolCall, MetaVision) where models.dev
+// settles it. A value already there is kept, and tool_call is not written
+// for an entry whose provider listed supported_parameters: the provider's
+// own list is the better source. Returns how many entries got each key.
+func FillCapabilities(entries []catalog.CatalogEntry, idx capIndex) (tools, vision int) {
+	for i := range entries {
+		e := &entries[i]
+		c := idx.capsFor(e.ProviderID, nameSegment(e.ModelID))
+		if v, ok := c.tools.known(); ok {
+			_, listed := e.Metadata["supported_parameters"]
+			if _, has := e.Metadata[MetaToolCall]; !listed && !has {
+				setMeta(e, MetaToolCall, v)
+				tools++
+			}
+		}
+		if v, ok := c.vision.known(); ok {
+			if _, has := e.Metadata[MetaVision]; !has {
+				setMeta(e, MetaVision, v)
+				vision++
+			}
+		}
 	}
-	return FillContextWindows(entries, idx), nil
+	return tools, vision
+}
+
+func setMeta(e *catalog.CatalogEntry, k string, v any) {
+	if e.Metadata == nil {
+		e.Metadata = make(map[string]any, 2)
+	}
+	e.Metadata[k] = v
+}
+
+// EnrichResult counts what EnrichFromModelsDev filled.
+type EnrichResult struct {
+	ContextWindows, ToolCall, Vision int
+}
+
+// EnrichFromModelsDev fills missing context windows, tool-calling support
+// and image-input support in catalog entries from one models.dev download
+// (see fetchModelsDevIndex). Client may be nil for a default.
+func EnrichFromModelsDev(ctx context.Context, client *http.Client, entries []catalog.CatalogEntry) (EnrichResult, error) {
+	idx, err := fetchModelsDevIndex(ctx, client, modelsDevURL)
+	if err != nil {
+		return EnrichResult{}, err
+	}
+	res := EnrichResult{ContextWindows: FillContextWindows(entries, idx.contextIndex)}
+	res.ToolCall, res.Vision = FillCapabilities(entries, idx.caps)
+	return res, nil
 }
