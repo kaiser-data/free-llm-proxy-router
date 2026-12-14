@@ -52,7 +52,9 @@ type configuredFilter struct {
 // value filters nothing.
 type Filters []configuredFilter
 
-// BuildFilters validates the configured filters and builds them in order.
+// BuildFilters validates the configured filters and builds them in order,
+// then adds the built-in checks (see builtinFilters) for any of them the
+// config leaves out.
 func BuildFilters(cfgs []config.FilterConfig) (Filters, error) {
 	var out Filters
 	for i, fc := range cfgs {
@@ -81,18 +83,125 @@ func BuildFilters(cfgs []config.FilterConfig) (Filters, error) {
 		}
 		out = append(out, configuredFilter{Filter: f, dropUnknown: dropUnknown})
 	}
-	return out, nil
+	return appendBuiltins(out), nil
+}
+
+// builtinFilters run on every request even when proxy.filters leaves them
+// out, so a model that certainly cannot serve a request is never chosen
+// (#56). Each one only drops on known data and keeps unknowns, so they never
+// empty the list on missing metadata. A configured filter of the same kind
+// replaces its built-in one, settings included.
+//
+//   - tool-calling: a request with tools skips models known not to call tools.
+//   - prompt-fit: skips models whose known context window is smaller than the
+//     prompt alone. The estimate (len/4 of text content) tends to undercount,
+//     so this only catches certain failures. max_tokens is left out: some
+//     providers clamp it instead of failing. context-fit is the stricter,
+//     configurable check.
+func appendBuiltins(fs Filters) Filters {
+	var hasFit, hasTools bool
+	for _, f := range fs {
+		switch f.Name() {
+		case "context-fit":
+			hasFit = true
+		case "tool-calling":
+			hasTools = true
+		}
+	}
+	if !hasFit {
+		fs = append(fs, configuredFilter{Filter: promptFitFilter{}})
+	}
+	if !hasTools {
+		fs = append(fs, configuredFilter{Filter: toolCallingFilter{}})
+	}
+	return fs
+}
+
+// onlyBuiltins reports whether fs is just the built-in checks, as when
+// proxy.filters is empty.
+func (fs Filters) onlyBuiltins() bool {
+	for _, f := range fs {
+		switch f.Filter.(type) {
+		case promptFitFilter, toolCallingFilter:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// applyPromptFit is Apply for the built-in checks on a request without
+// tools, where only prompt-fit can drop a model. It is the path every
+// request takes with no filters configured, so it reads one field per entry
+// and copies nothing unless a model is dropped.
+func applyPromptFit(prompt int, entries []catalog.CatalogEntry) []catalog.CatalogEntry {
+	var kept []catalog.CatalogEntry
+	for i := range entries {
+		cw := entries[i].ContextWindow
+		if cw <= 0 || prompt <= cw {
+			if kept != nil {
+				kept = append(kept, entries[i])
+			}
+			continue
+		}
+		if kept == nil {
+			kept = make([]catalog.CatalogEntry, i, len(entries))
+			copy(kept, entries[:i])
+		}
+	}
+	if kept == nil {
+		return entries
+	}
+	return kept
+}
+
+// promptFitFilter is the built-in context check: see builtinFilters.
+type promptFitFilter struct{}
+
+func (promptFitFilter) Name() string { return "prompt-fit" }
+
+func (f promptFitFilter) Judge(req Request, e catalog.CatalogEntry) Verdict {
+	return f.judge(&req, &e)
+}
+
+func (f promptFitFilter) judge(req *Request, e *catalog.CatalogEntry) Verdict {
+	if e.ContextWindow <= 0 {
+		return Unknown
+	}
+	if req.EstimatedPromptTokens > e.ContextWindow {
+		return Drop
+	}
+	return Keep
 }
 
 // Keeps reports whether every filter lets e serve req. This is the one place
 // an Unknown verdict becomes keep or drop.
 func (fs Filters) Keeps(req Request, e catalog.CatalogEntry) bool {
-	for _, f := range fs {
-		switch f.Judge(req, e) {
+	return fs.keeps(&req, &e)
+}
+
+// keeps is Keeps on pointers. Apply runs it for every free model on every
+// request, so the package's own filters are called directly: through the
+// Filter interface each call would copy the whole catalog entry, which made
+// the built-in checks cost ~36 µs per request on a 1,134-model catalog.
+func (fs Filters) keeps(req *Request, e *catalog.CatalogEntry) bool {
+	for i := range fs {
+		var v Verdict
+		switch f := fs[i].Filter.(type) {
+		case promptFitFilter:
+			v = f.judge(req, e)
+		case *contextFitFilter:
+			v = f.judge(req, e)
+		case toolCallingFilter:
+			v = f.judge(req, e)
+		default:
+			v = f.Judge(*req, *e)
+		}
+		switch v {
 		case Drop:
 			return false
 		case Unknown:
-			if f.dropUnknown {
+			if fs[i].dropUnknown {
 				return false
 			}
 		}
@@ -109,11 +218,14 @@ func (fs Filters) Apply(req Request, entries []catalog.CatalogEntry) []catalog.C
 	if len(fs) == 0 {
 		return entries
 	}
+	if !req.HasTools && fs.onlyBuiltins() {
+		return applyPromptFit(req.EstimatedPromptTokens, entries)
+	}
 	var kept []catalog.CatalogEntry // nil until the first entry is dropped
-	for i, e := range entries {
-		if fs.Keeps(req, e) {
+	for i := range entries {
+		if fs.keeps(&req, &entries[i]) {
 			if kept != nil {
-				kept = append(kept, e)
+				kept = append(kept, entries[i])
 			}
 			continue
 		}
@@ -169,6 +281,10 @@ func newContextFitFilter(settings map[string]any) (Filter, error) {
 func (f *contextFitFilter) Name() string { return "context-fit" }
 
 func (f *contextFitFilter) Judge(req Request, e catalog.CatalogEntry) Verdict {
+	return f.judge(&req, &e)
+}
+
+func (f *contextFitFilter) judge(req *Request, e *catalog.CatalogEntry) Verdict {
 	if e.ContextWindow <= 0 {
 		return Unknown
 	}
@@ -180,8 +296,9 @@ func (f *contextFitFilter) Judge(req Request, e catalog.CatalogEntry) Verdict {
 }
 
 // toolCallingFilter drops models that cannot call tools when the request
-// carries tools. It reads OpenRouter's supported_parameters; other providers
-// do not report it yet, so their models are Unknown.
+// carries tools. It reads the provider's own supported_parameters
+// (OpenRouter) first, then the "tool_call" flag free-llm-scan fills from
+// models.dev. A model with neither is Unknown.
 type toolCallingFilter struct{}
 
 func newToolCallingFilter(settings map[string]any) (Filter, error) {
@@ -193,12 +310,22 @@ func newToolCallingFilter(settings map[string]any) (Filter, error) {
 
 func (toolCallingFilter) Name() string { return "tool-calling" }
 
-func (toolCallingFilter) Judge(req Request, e catalog.CatalogEntry) Verdict {
+func (f toolCallingFilter) Judge(req Request, e catalog.CatalogEntry) Verdict {
+	return f.judge(&req, &e)
+}
+
+func (f toolCallingFilter) judge(req *Request, e *catalog.CatalogEntry) Verdict {
 	if !req.HasTools {
 		return Keep
 	}
 	params, ok := supportedParameters(e)
 	if !ok {
+		switch e.Metadata["tool_call"] {
+		case true:
+			return Keep
+		case false:
+			return Drop
+		}
 		return Unknown
 	}
 	for _, p := range params {
@@ -211,7 +338,7 @@ func (toolCallingFilter) Judge(req Request, e catalog.CatalogEntry) Verdict {
 
 // supportedParameters reads the "supported_parameters" metadata: []string
 // straight from a scan, []any once the catalog has been through JSON.
-func supportedParameters(e catalog.CatalogEntry) ([]string, bool) {
+func supportedParameters(e *catalog.CatalogEntry) ([]string, bool) {
 	switch v := e.Metadata["supported_parameters"].(type) {
 	case []string:
 		return v, true

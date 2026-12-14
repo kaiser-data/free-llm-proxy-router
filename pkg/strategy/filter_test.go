@@ -114,6 +114,10 @@ func TestToolCalling(t *testing.T) {
 		{"listed params without tools is a definite drop", tools, withParams("temperature"), "keep", false},
 		{"empty list is a definite drop", tools, withParams(), "keep", false},
 		{"no metadata, default keep", tools, catalog.CatalogEntry{}, "", true},
+		{"models.dev tool_call true", tools, catalog.CatalogEntry{Metadata: map[string]any{"tool_call": true}}, "drop", true},
+		{"models.dev tool_call false", tools, catalog.CatalogEntry{Metadata: map[string]any{"tool_call": false}}, "keep", false},
+		{"supported_parameters wins over tool_call", tools,
+			catalog.CatalogEntry{Metadata: map[string]any{"supported_parameters": []string{"tools"}, "tool_call": false}}, "", true},
 		{"no metadata, unknown drop", tools, catalog.CatalogEntry{}, "drop", false},
 	}
 	for _, c := range cases {
@@ -158,5 +162,77 @@ func TestFilters_Apply(t *testing.T) {
 	fs = mustBuild(t, filterCfg("context-fit", "unknown", "drop"), filterCfg("tool-calling"))
 	if got := fs.Apply(Request{EstimatedPromptTokens: 1 << 20}, entries); len(got) != 0 {
 		t.Errorf("nothing fits a 1M-token prompt, kept %d", len(got))
+	}
+}
+
+func names(fs Filters) string { return strings.Join(fs.Names(), ",") }
+
+// With no filters configured, the built-in checks still run; a configured
+// filter of the same kind replaces its built-in one.
+func TestBuildFilters_Builtins(t *testing.T) {
+	cases := []struct {
+		cfgs []config.FilterConfig
+		want string
+	}{
+		{nil, "prompt-fit,tool-calling"},
+		{[]config.FilterConfig{filterCfg("context-fit")}, "context-fit,tool-calling"},
+		{[]config.FilterConfig{filterCfg("tool-calling", "unknown", "drop")}, "tool-calling,prompt-fit"},
+		{[]config.FilterConfig{filterCfg("tool-calling"), filterCfg("context-fit")}, "tool-calling,context-fit"},
+	}
+	for _, c := range cases {
+		if got := names(mustBuild(t, c.cfgs...)); got != c.want {
+			t.Errorf("BuildFilters(%v) = %s, want %s", c.cfgs, got, c.want)
+		}
+	}
+}
+
+func TestBuiltins_DropOnlyKnownUnfit(t *testing.T) {
+	fs := mustBuild(t) // nothing configured
+	noTools := map[string]any{"tool_call": false}
+	cases := []struct {
+		name string
+		req  Request
+		e    catalog.CatalogEntry
+		keep bool
+	}{
+		{"prompt fits", Request{EstimatedPromptTokens: 8000}, catalog.CatalogEntry{ContextWindow: 8192}, true},
+		{"prompt larger than known window", Request{EstimatedPromptTokens: 9000}, catalog.CatalogEntry{ContextWindow: 8192}, false},
+		{"max_tokens is not counted", Request{EstimatedPromptTokens: 8000, MaxTokens: 4096}, catalog.CatalogEntry{ContextWindow: 8192}, true},
+		{"unknown window kept", Request{EstimatedPromptTokens: 1 << 20}, catalog.CatalogEntry{}, true},
+		{"tools request, known no tools", Request{HasTools: true}, catalog.CatalogEntry{Metadata: noTools}, false},
+		{"tools request, unknown tools kept", Request{HasTools: true}, catalog.CatalogEntry{}, true},
+		{"no tools in request", Request{}, catalog.CatalogEntry{Metadata: noTools}, true},
+	}
+	for _, c := range cases {
+		if got := fs.Keeps(c.req, c.e); got != c.keep {
+			t.Errorf("%s: keep = %v, want %v", c.name, got, c.keep)
+		}
+	}
+}
+
+// The fast path for the built-in checks must drop exactly what the general
+// path drops.
+func TestApplyPromptFit_MatchesGeneralPath(t *testing.T) {
+	entries := []catalog.CatalogEntry{
+		{ModelID: "a", ContextWindow: 4096},
+		{ModelID: "b"},
+		{ModelID: "c", ContextWindow: 1000},
+		{ModelID: "d", ContextWindow: 128000, Metadata: map[string]any{"tool_call": false}},
+	}
+	fs := mustBuild(t)
+	for _, prompt := range []int{0, 999, 1000, 1001, 5000, 200000} {
+		req := Request{EstimatedPromptTokens: prompt}
+		var fast, slow []string
+		for _, e := range fs.Apply(req, entries) {
+			fast = append(fast, e.ModelID)
+		}
+		for _, e := range entries {
+			if fs.Keeps(req, e) {
+				slow = append(slow, e.ModelID)
+			}
+		}
+		if !reflect.DeepEqual(fast, slow) {
+			t.Errorf("prompt %d: fast path kept %v, general path %v", prompt, fast, slow)
+		}
 	}
 }

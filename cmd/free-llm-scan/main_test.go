@@ -9,6 +9,7 @@ import (
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/scan"
 )
 
 func TestCheckScanTargets(t *testing.T) {
@@ -40,9 +41,9 @@ func TestEnrichCatalog(t *testing.T) {
 	t.Cleanup(func() { enrichFn = orig })
 
 	calls := 0
-	enrichFn = func(ctx context.Context, c *http.Client, e []catalog.CatalogEntry) (int, error) {
+	enrichFn = func(ctx context.Context, c *http.Client, e []catalog.CatalogEntry) (scan.EnrichResult, error) {
 		calls++
-		return 0, errors.New("models.dev offline")
+		return scan.EnrichResult{}, errors.New("models.dev offline")
 	}
 	entries := []catalog.CatalogEntry{{ProviderID: "p", ModelID: "m"}}
 

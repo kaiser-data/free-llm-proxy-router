@@ -178,12 +178,13 @@ func TestServer_NoModelFitsIs400(t *testing.T) {
 func TestServer_UpdateConfigRejectsBadFilters(t *testing.T) {
 	s := singleProviderServer("http://127.0.0.1:1", nil)
 	before := s.config()
+	beforeFilters := strings.Join(s.conf.Load().filters.Names(), ",")
 	bad := *before
 	bad.Proxy.Filters = []config.FilterConfig{{Name: "context-fits"}}
 	if err := s.UpdateConfig(&bad); err == nil {
 		t.Fatal("UpdateConfig accepted an unknown filter")
 	}
-	if s.config() != before || len(s.conf.Load().filters) != 0 {
+	if s.config() != before || strings.Join(s.conf.Load().filters.Names(), ",") != beforeFilters {
 		t.Error("a rejected reload replaced the running config or filters")
 	}
 }
@@ -218,7 +219,8 @@ func TestServer_ConfigAndFiltersReloadTogether(t *testing.T) {
 		default:
 		}
 		st := s.conf.Load()
-		if len(st.filters) != len(st.cfg.Proxy.Filters) {
+		// Configured filters replace the built-in prompt-fit check.
+		if configured := len(st.cfg.Proxy.Filters) > 0; configured != (st.filters.Names()[0] == "context-fit") {
 			t.Fatalf("filters %v built from another config (%d configured)", st.filters.Names(), len(st.cfg.Proxy.Filters))
 		}
 	}
