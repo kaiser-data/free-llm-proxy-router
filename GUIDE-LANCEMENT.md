@@ -1,4 +1,4 @@
-# Guide : lancer le routeur (free-llm-proxy-router) et le brancher sur Cursor
+# Lancer et mettre à jour Free LLM Router
 
 Ce guide regroupe tout ce qu'il faut pour mettre le proxy en route sur cette machine,
 puis l'utiliser depuis Cursor. Aucune clé API n'est écrite ici.
@@ -10,28 +10,44 @@ puis l'utiliser depuis Cursor. Aucune clé API n'est écrite ici.
 | Go 1.23 ou plus récent (le projet compile avec 1.24) | compile le proxy | `go version` |
 | Node.js | fait tourner pnpm | `node -v` |
 | pnpm | lance les scripts `up` et `dev` | `pnpm -v` |
-| git | met à jour le code | `git --version` |
+| Git 2.38 ou plus récent | vérifie et intègre les mises à jour | `git --version` |
+| Make | lance la compilation Go | `make --version` |
 
 ## 2. Commandes du quotidien
 
 Toutes les commandes se lancent à la racine du dépôt.
 
 ```bash
-pnpm run up  # met à jour le code (git fetch + pull) puis recompile les binaires
-pnpm dev     # démarre le proxy sur 127.0.0.1:8080
+pnpm run up  # récupère les mises à jour, lance les tests et recompile les binaires
+pnpm dev     # compile et démarre le proxy (127.0.0.1:8080 par défaut)
 ```
 
-- **`pnpm up` sans `run` ne lance pas le script** : `up` est une commande intégrée de pnpm
-  (mise à jour des dépendances). Pour ce script, il faut `pnpm run up`.
-- `pnpm run up` lance `scripts/up.sh` : `git fetch --all --prune`, puis `git pull --ff-only`
-  si la branche a un upstream (sinon le pull est ignoré avec un message), puis `make build`
-  (proxy, scan, bench). Il ne modifie pas `go.mod`.
-- `pnpm dev` lance `scripts/dev.sh` : il compile le proxy seulement si `bin/free-llm-proxy`
-  n'existe pas, puis le démarre. Le processus reste au premier plan : pour l'arrêter, Ctrl-C.
-  Après une mise à jour du code, utilise `pnpm run up` pour recompiler.
+- Utilise `pnpm run up` pour mettre à jour le dépôt. La commande intégrée `pnpm up` met à jour les dépendances Node.
+- `pnpm run up` récupère tous les dépôts distants et leurs tags. Il intègre la branche amont
+  configurée pour la branche courante. Si Git détecte un conflit, la commande s'arrête avant
+  la fusion. Ensuite, elle installe les dépendances du verrou pnpm, lance les tests Go et
+  recompile les trois binaires (proxy, scan et bench).
+- `pnpm dev` recompile le proxy depuis les sources à chaque lancement. Utilise Ctrl+C pour
+  l'arrêter. Passe `pnpm dev --port 8081` pour changer de port.
 
-Ces scripts sont dans `package.json` (avec `scripts/up.sh` et `scripts/dev.sh`). Ce fichier ne
-contient aucune dépendance : pnpm sert seulement de lanceur.
+### Application de bureau Tauri
+
+Le tableau de bord permet de gérer les clés API, de choisir une stratégie et un port, et de
+démarrer ou d'arrêter le proxy. L'interface suit la langue du système et propose un bouton EN / FR.
+
+En plus des prérequis du proxy, il faut Rust 1.90 ou plus récent (via [rustup](https://rustup.rs))
+et les [dépendances système de Tauri](https://v2.tauri.app/start/prerequisites/). Lance ces commandes
+depuis la racine du dépôt.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm desktop:dev
+pnpm desktop:build  # génère le paquet Debian
+```
+
+Les commandes `make desktop-dev` et `make desktop-build` restent disponibles. Le paquet Debian
+inclut le binaire Go et le catalogue du checkout. L'application enregistre ses clés dans
+`~/.free-llm-proxy-router/.env` (permissions `0600`).
 
 ## 3. Adresse à mettre dans Cursor
 
@@ -44,9 +60,8 @@ contient aucune dépendance : pnpm sert seulement de lanceur.
 Dans Cursor : **Settings → Models → Override OpenAI Base URL**, colle l'adresse, puis ajoute
 le modèle `auto`.
 
-Point à vérifier : Cursor peut envoyer ses requêtes depuis ses propres serveurs. Dans ce cas
-`localhost` n'est pas joignable et il faut exposer le proxy par un tunnel HTTPS. Ce point
-n'a pas encore été testé.
+Pour le parcours Azure OpenAI de la branche Cursor, consulte la [section Cursor du README](README.md#cursor).
+Ce parcours utilise le déploiement `jpcode` et une adresse HTTPS accessible à Cursor.
 
 ## 4. Vérifier que le proxy répond
 
@@ -111,8 +126,8 @@ le mettre à jour :
 |---|---|---|
 | `./bin/free-llm-proxy: No such file or directory` | le binaire n'est pas compilé | `pnpm run up` (ou `make build-proxy`) |
 | `pnpm up` ne fait pas de git pull | `up` est une commande intégrée de pnpm | utiliser `pnpm run up` |
-| `pnpm up` pull échoue : pas d'upstream | la branche ne suit aucun remote | `git branch --set-upstream-to=<remote>/<branche>` |
-| `make build-proxy` ne rend pas la main pendant des minutes (constaté pendant les tests) | compilation Go bloquée, cause non identifiée (réseau ou cache de modules) | lancer `make build-proxy` seul pour voir la sortie ; `pnpm dev` démarre directement si `bin/free-llm-proxy` existe |
+| `pnpm run up` indique qu'il manque une branche amont | la branche ne suit aucune branche distante | `git branch --set-upstream-to=<remote>/<branche>` |
+| `pnpm run up` signale un conflit | des changements locaux et distants touchent les mêmes fichiers | consulter `git status` et les chemins signalés par Git |
 | `address already in use` sur 8080 | un autre proxy tourne déjà | Ctrl-C dans l'autre terminal, ou change `proxy.port` |
 | `providers ready:` ne liste rien d'utile | pas de clé API | ajoute au moins une clé dans `.env` |
 | Cursor ne se connecte pas | `localhost` non joignable depuis Cursor | voir section 3 (tunnel HTTPS) |

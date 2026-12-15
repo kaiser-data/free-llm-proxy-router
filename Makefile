@@ -1,4 +1,4 @@
-.PHONY: all build test lint clean install-tools help
+.PHONY: all build test lint clean install-tools help desktop-dev desktop-build
 
 GOBIN ?= $(shell go env GOPATH)/bin
 GOCMD = $(shell which go || echo /home/marty/go-sdk/go/bin/go)
@@ -25,6 +25,12 @@ build-scan: ## Build only the scan binary
 build-bench: ## Build only the bench binary
 	@mkdir -p $(BINDIR)
 	$(GOCMD) build $(LDFLAGS) -o $(BINDIR)/free-llm-bench ./cmd/free-llm-bench
+
+desktop-dev: ## Run the Tauri desktop app in development
+	npm run desktop:dev
+
+desktop-build: ## Build the Tauri desktop app
+	npm run desktop:build
 
 test: ## Run unit tests
 	$(GOCMD) test ./... -count=1

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Free LLM Router",
+  "version": "0.1.0",
+  "identifier": "ca.kaiserdata.free-llm-router",
+  "build": {
+    "beforeDevCommand": "make build-proxy",
+    "beforeBuildCommand": "make build-proxy",
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Free LLM · Console",
+        "width": 1220,
+        "height": 930,
+        "minWidth": 760,
+        "minHeight": 680,
+        "backgroundColor": "#10130f"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' asset: data:; connect-src ipc: http://ipc.localhost https://github.com https://console.groq.com https://aistudio.google.com https://openrouter.ai https://huggingface.co https://console.mistral.ai https://cloud.cerebras.ai"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb"],
+    "icon": [
+      "icons/icon.png"
+    ],
+    "resources": {
+      "../bin/free-llm-proxy": "free-llm-proxy",
+      "../configs/catalog.json": "configs/catalog.json",
+      "../configs/config.example.yaml": "configs/config.example.yaml",
+      "../configs/capabilities.yaml": "configs/capabilities.yaml",
+      "../configs/families.yaml": "configs/families.yaml"
+    },
+    "shortDescription": "Interface de bureau pour ton routeur de modèles IA gratuits",
+    "longDescription": "Gère tes clés API et démarre le proxy local free-llm-proxy-router."
+  }
+}

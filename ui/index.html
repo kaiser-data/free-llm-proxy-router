@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#10130f" />
+    <title>Free LLM · Console</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./controls.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="#top" data-i18n-aria="brand.aria" aria-label="Free LLM, home">
+          <span class="brand-mark"><span></span><span></span><span></span><span></span></span>
+          <span class="brand-name">free<span>llm</span><small>PROXY ROUTER</small></span>
+        </a>
+        <div class="workspace-label" data-i18n="sidebar.workspace">YOUR WORKSPACE</div>
+        <nav class="nav-list">
+          <a class="nav-item active" href="#overview"><span class="nav-icon">◫</span><bdi data-i18n="nav.overview">Overview</bdi></a>
+          <a class="nav-item" href="#providers"><span class="nav-icon">⌘</span><bdi data-i18n="nav.providers">Providers</bdi> <span class="nav-count" id="nav-provider-count">0</span></a>
+          <a class="nav-item" href="#connection"><span class="nav-icon">⌁</span><bdi data-i18n="nav.connection">Connection</bdi></a>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="sidebar-note"><span class="note-spark">✳</span><p data-i18n-html="sidebar.note">One key is enough to get started.<br /><b>More keys, more capacity.</b></p></div>
+          <div class="version-line"><span class="version-dot"></span><bdi data-i18n="sidebar.local">LOCAL &amp; PRIVATE</bdi> <span class="version">v0.1</span></div>
+        </div>
+      </aside>
+
+      <main class="main-content" id="top">
+        <header class="topbar">
+          <div class="breadcrumb"><bdi data-i18n="topbar.workspace">YOUR WORKSPACE</bdi> <span>/</span> <b data-i18n="topbar.overview">OVERVIEW</b></div>
+          <div class="topbar-right"><div class="lang-switch" id="lang-switch" role="group" data-i18n-aria="lang.aria" aria-label="Language"></div><span class="local-pill"><i></i> <bdi data-i18n="topbar.local">ON THIS DEVICE</bdi></span><span class="avatar">F</span></div>
+        </header>
+
+        <section class="welcome" id="overview">
+          <div>
+            <div class="eyebrow"><span class="eyebrow-line"></span> <bdi data-i18n="hero.eyebrow">YOUR AI ROUTER, IN ONE PLACE</bdi></div>
+            <h1 data-i18n-html="hero.title">Hi! <span class="wave">✳</span><br />We take care of your <em>models.</em></h1>
+            <p class="welcome-copy" data-i18n="hero.copy">Plug in your free providers. The router picks the right model and takes over when a service runs out.</p>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+            <div class="hero-core"><span class="brand-mark large"><span></span><span></span><span></span><span></span></span></div>
+            <span class="orbit-node node-a">✳</span><span class="orbit-node node-b">✦</span><span class="orbit-node node-c">⌘</span>
+            <span class="hero-caption" data-i18n-html="hero.caption">ONE ROUTER<br />MANY MODELS</span>
+          </div>
+        </section>
+
+        <section class="status-card">
+          <div class="status-main">
+            <div class="status-indicator" id="status-indicator"><span></span></div>
+            <div><div class="status-label" data-i18n="status.label">SERVICE STATUS</div><div class="status-title" id="status-title">Ready when you are</div><div class="status-description" id="status-description">Add an API key, then start your router.</div></div>
+          </div>
+          <div class="status-divider"></div>
+          <label class="status-meta setting-control"><span class="meta-label" data-i18n="status.port">LOCAL PORT</span><input id="port-input" type="number" value="8080" min="1" max="65535" data-i18n-aria="status.port.aria" aria-label="Local port" /></label>
+          <label class="status-meta setting-control"><span class="meta-label" data-i18n="status.strategy">STRATEGY</span><select id="strategy-select" data-i18n-aria="status.strategy.aria" aria-label="Strategy"><option value="adaptive">✦ &nbsp;adaptive</option><option value="speed">speed</option><option value="coding">coding</option><option value="reliable">reliable</option><option value="performance">performance</option><option value="volume">volume</option><option value="long_context">long_context</option><option value="balanced">balanced</option></select></label>
+          <button class="start-button" id="toggle-proxy"><span class="play-icon">▶</span><span>Start the router</span></button>
+        </section>
+
+        <section class="section-heading" id="providers">
+          <div><div class="eyebrow"><span class="eyebrow-line"></span> <bdi data-i18n="providers.eyebrow">YOUR CONNECTIONS</bdi></div><h2><bdi data-i18n="providers.title">Providers</bdi> <span id="provider-heading-count">(0)</span></h2><p data-i18n="providers.subtitle">Add your API keys to enable your free models.</p></div>
+          <div class="provider-summary"><span class="summary-number" id="connected-count">0</span><span data-i18n="providers.connected">connected</span><span class="summary-divider">/</span><span class="summary-number muted" id="total-count">0</span><span data-i18n="providers.available">available</span></div>
+        </section>
+        <section class="provider-grid" id="provider-grid" data-i18n-aria="providers.aria" aria-label="Provider list"></section>
+
+        <section class="connection-panel" id="connection">
+          <div class="connection-copy"><div class="eyebrow"><span class="eyebrow-line"></span> <bdi data-i18n="connection.eyebrow">READY TO PLUG IN</bdi></div><h2 data-i18n-html="connection.title">One address.<br /><em>All your models.</em></h2><p data-i18n="connection.copy">Point your tools at your local router. Once it is started, they get access to all your connected providers.</p><a class="docs-link" href="https://github.com/kaiser-data/free-llm-proxy-router#use-it-with-your-tools" target="_blank"><bdi data-i18n="connection.docs">How to set it up</bdi> <span>↗</span></a></div>
+          <div class="endpoint-card"><div class="endpoint-top"><span class="endpoint-dot"></span> <bdi data-i18n="connection.endpoint">YOUR ENDPOINT</bdi></div><div class="endpoint-url" id="endpoint-url">http://localhost:8080/v1</div><div class="endpoint-divider"></div><div class="endpoint-bottom"><span data-i18n="connection.compat">Compatible with OpenAI tools</span><button class="copy-button" id="copy-endpoint"><bdi data-i18n="connection.copyBtn">Copy</bdi> <span>⧉</span></button></div><div class="code-hint"><code>OPENAI_BASE_URL</code><code>= &quot;http://localhost:8080/v1&quot;</code></div></div>
+        </section>
+
+        <footer><span data-i18n-html="footer.note">BUILT TO RUN LOCALLY <b>·</b> YOUR KEYS STAY ON YOUR MACHINE</span><a href="https://github.com/kaiser-data/free-llm-proxy-router" target="_blank" data-i18n="footer.github">PROJECT ON GITHUB ↗</a></footer>
+      </main>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+    <script src="./i18n.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

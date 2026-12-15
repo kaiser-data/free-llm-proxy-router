@@ -1,10 +1,16 @@
 {
-  "name": "free-llm-proxy-router",
-  "version": "0.0.0",
+  "name": "free-llm-router-desktop",
+  "version": "0.1.0",
   "private": true,
-  "description": "Helper scripts (pnpm) around the Go free-llm-proxy-router. Not a Node project: no dependencies.",
+  "type": "module",
   "scripts": {
     "up": "bash scripts/up.sh",
-    "dev": "bash scripts/dev.sh"
+    "dev": "bash scripts/dev.sh",
+    "tauri": "tauri",
+    "desktop:dev": "FREE_LLM_PROXY_BIN=\"$PWD/bin/free-llm-proxy\" tauri dev -- --locked",
+    "desktop:build": "tauri build -- --locked"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
   }
 }
