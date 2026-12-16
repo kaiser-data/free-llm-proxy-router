@@ -244,7 +244,6 @@ func TestCompileErrorsNameTheirSource(t *testing.T) {
 		{"agents:\n  default: {}\nmetrics:\n  m:\n    type: counter\n    labels: {x: Model}\n", "unbounded"},
 		{"agents:\n  default: {}\nmetrics:\n  m:\n    type: counter\n    labels: {x: LatencyMs}\n", "unbounded"},
 		{"agents:\n  default:\n    selectors: [{name: s, unknown: maybe, expr: \"1\"}]\n", "keep or drop"},
-		{"agents:\n  default: {}\nmetrics:\n  m: {type: gauge, unit: seconds, selectors: [SuccessRate]}\n", "unit"},
 	}
 	for _, c := range cases {
 		if msg := compileErr(t, c.y); !strings.Contains(msg, c.want) {

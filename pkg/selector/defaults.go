@@ -1,5 +1,9 @@
 package selector
 
+// debugLatencyBuckets are seconds, doubling from 125 ms to 32 s, so the 2 s
+// bucket sits in the middle of the range.
+var debugLatencyBuckets = []float64{0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32}
+
 // DefaultMetrics returns the metrics the proxy exports when the config has no
 // metrics: section. They are plain selector-defined metrics, so a config can
 // copy and change them (see configs/config.example.yaml).
@@ -24,7 +28,43 @@ func DefaultMetrics() map[string]MetricConfig {
 			Help:      "Time from request to final answer.",
 			Selectors: []SelectorRef{{Expr: "LatencyMs / 1000.0", inline: true}},
 			Labels:    byAgent,
-			Buckets:   []float64{0.25, 0.5, 1, 2, 5, 10, 30, 60},
+			// Log-symmetric around 2 s: a typical answer lands in the middle
+			// buckets, fast outliers on the left, slow ones on the right.
+			Buckets: debugLatencyBuckets,
+		},
+		"model_request_duration_seconds": {
+			Type:      MetricTypeHistogram,
+			Unit:      "seconds",
+			Help:      "Time to answer per provider and model, for spotting a slow model.",
+			Selectors: []SelectorRef{{Expr: `ModelID != ""`, inline: true}, {Expr: "LatencyMs / 1000.0", inline: true}},
+			Labels: map[string]SelectorRef{
+				"provider": {Name: "Provider"},
+				"model":    {Name: "ModelID"},
+			},
+			Buckets: debugLatencyBuckets,
+			Chart:   "band",
+		},
+		"request_attempts": {
+			Type:      MetricTypeHistogram,
+			Help:      "Upstream calls needed per answered request (1 = first try).",
+			Selectors: []SelectorRef{{Expr: "Attempts > 0", inline: true}, {Name: "Attempts"}},
+			Labels:    map[string]SelectorRef{"agent": {Name: "Agent"}},
+			Buckets:   []float64{1, 2, 3, 4, 5},
+		},
+		"fallbacks_total": {
+			Type:      MetricTypeCounter,
+			Help:      "Requests answered only after another provider failed, by the provider that answered.",
+			Selectors: []SelectorRef{{Expr: "FallbackStep > 0", inline: true}},
+			Labels:    map[string]SelectorRef{"provider": {Name: "Provider"}},
+		},
+		"request_errors_total": {
+			Type:      MetricTypeCounter,
+			Help:      "Requests the router could not answer, by error kind.",
+			Selectors: []SelectorRef{{Expr: `ErrorKind != ""`, inline: true}},
+			Labels: map[string]SelectorRef{
+				"agent": {Name: "Agent"},
+				"kind":  {Name: "ErrorKind"},
+			},
 		},
 		"provider_success_ratio": {
 			Type:      MetricTypeGauge,

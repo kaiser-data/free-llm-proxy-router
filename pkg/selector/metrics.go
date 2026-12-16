@@ -2,11 +2,9 @@ package selector
 
 import (
 	"fmt"
-	"io"
 	"math"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,16 +12,6 @@ import (
 
 // defaultCardinalityGuard caps distinct label combinations per metric.
 const defaultCardinalityGuard = 1000
-
-// droppedSeriesFamily is the built-in family counting series the cardinality
-// guard dropped. The name is reserved.
-const droppedSeriesFamily = "metrics_dropped_series"
-
-// Content types of the two text formats /metrics speaks.
-const (
-	ContentTypeOpenMetrics = "application/openmetrics-text; version=1.0.0; charset=utf-8"
-	ContentTypePrometheus  = "text/plain; version=0.0.4; charset=utf-8"
-)
 
 var (
 	metricNameRe = regexp.MustCompile(`^[a-zA-Z_:][a-zA-Z0-9_:]*$`)
@@ -44,7 +32,7 @@ var unboundedLabelFields = map[string]bool{
 // metric is a compiled metric definition plus its in-memory series.
 type metric struct {
 	name   string // as configured
-	family string // OpenMetrics family name (counter: name without _total)
+	family string // name used in output (same as name)
 	typ    MetricType
 	help   string
 	unit   string
@@ -131,15 +119,6 @@ func (e *Engine) buildMetric(name string, mc MetricConfig, c *compiler) (*metric
 		return nil, fmt.Errorf("metrics[%q]: unknown type %q (counter, gauge, histogram or stateset)", name, mc.Type)
 	}
 	family := name
-	if mc.Type == MetricTypeCounter {
-		family = strings.TrimSuffix(name, "_total")
-	}
-	if family == droppedSeriesFamily {
-		return nil, fmt.Errorf("metrics[%q]: the name %q is reserved", name, droppedSeriesFamily)
-	}
-	if mc.Unit != "" && !strings.HasSuffix(family, "_"+mc.Unit) {
-		return nil, fmt.Errorf("metrics[%q]: OpenMetrics requires the name to end with the unit: want ...%s", name, "_"+mc.Unit)
-	}
 	switch mc.Chart {
 	case "", "line", "bar", "heatmap", "band":
 	default:
@@ -194,9 +173,6 @@ func (e *Engine) buildMetric(name string, mc MetricConfig, c *compiler) (*metric
 	for _, ln := range sortedKeys(mc.Labels) {
 		if !labelNameRe.MatchString(ln) || strings.HasPrefix(ln, "__") {
 			return nil, fmt.Errorf("metrics[%q] label %q: not a valid label name", name, ln)
-		}
-		if (mc.Type == MetricTypeHistogram && ln == "le") || (mc.Type == MetricTypeStateset && ln == family) {
-			return nil, fmt.Errorf("metrics[%q] label %q: name is reserved for this metric type", name, ln)
 		}
 		sel, err := c.ref(mc.Labels[ln], m.ctx)
 		if err != nil {
@@ -381,140 +357,6 @@ func (e *Engine) snapshot(scrape []Env) []familySnap {
 		out = append(out, fs)
 	}
 	return out
-}
-
-// NegotiateOpenMetrics reports whether an Accept header asks for the
-// OpenMetrics text format. Anything else gets the Prometheus text format.
-func NegotiateOpenMetrics(accept string) bool {
-	for _, part := range strings.Split(accept, ",") {
-		mt := strings.TrimSpace(strings.SplitN(part, ";", 2)[0])
-		if strings.EqualFold(mt, "application/openmetrics-text") {
-			return true
-		}
-	}
-	return false
-}
-
-// WriteMetrics renders every metric as text: OpenMetrics (# HELP, # TYPE,
-// # UNIT, terminated by # EOF) when openMetrics is set, else the Prometheus
-// 0.0.4 format. scrape holds the subjects of gauges and statesets (see
-// ProviderEnvs).
-func (e *Engine) WriteMetrics(w io.Writer, openMetrics bool, scrape []Env) error {
-	var b strings.Builder
-	for _, fs := range e.snapshot(scrape) {
-		writeFamily(&b, fs, openMetrics)
-	}
-	fam, sample := droppedSeriesFamily, droppedSeriesFamily+"_total"
-	if !openMetrics {
-		fam = sample
-	}
-	b.WriteString("# HELP " + fam + " Observations dropped by the label cardinality guard.\n")
-	b.WriteString("# TYPE " + fam + " counter\n")
-	writeSample(&b, sample, nil, nil, "", "", float64(e.dropped.Load()))
-	if openMetrics {
-		b.WriteString("# EOF\n")
-	}
-	_, err := io.WriteString(w, b.String())
-	return err
-}
-
-func writeFamily(b *strings.Builder, fs familySnap, om bool) {
-	m := fs.m
-	typeName := string(m.typ)
-	famName := m.family
-	sampleName := m.family
-	switch m.typ {
-	case MetricTypeCounter:
-		sampleName = m.family + "_total"
-		if !om {
-			famName = sampleName // Prometheus text: TYPE names the sample
-		}
-	case MetricTypeStateset:
-		if !om {
-			typeName = "gauge"
-		}
-	}
-	if m.help != "" {
-		b.WriteString("# HELP " + famName + " " + escapeHelp(m.help) + "\n")
-	}
-	b.WriteString("# TYPE " + famName + " " + typeName + "\n")
-	if om && m.unit != "" {
-		b.WriteString("# UNIT " + famName + " " + m.unit + "\n")
-	}
-	for _, sr := range fs.series {
-		switch m.typ {
-		case MetricTypeCounter:
-			writeSample(b, sampleName, m.labelNames, sr.labels, "", "", sr.value)
-		case MetricTypeGauge:
-			writeSample(b, m.family, m.labelNames, sr.labels, "", "", sr.value)
-		case MetricTypeHistogram:
-			var cum uint64
-			for i, ub := range m.buckets {
-				cum += sr.counts[i]
-				writeSample(b, m.family+"_bucket", m.labelNames, sr.labels, "le", fmtFloat(ub), float64(cum))
-			}
-			cum += sr.counts[len(m.buckets)]
-			writeSample(b, m.family+"_bucket", m.labelNames, sr.labels, "le", "+Inf", float64(cum))
-			writeSample(b, m.family+"_count", m.labelNames, sr.labels, "", "", float64(sr.n))
-			writeSample(b, m.family+"_sum", m.labelNames, sr.labels, "", "", sr.sum)
-		case MetricTypeStateset:
-			for j, sn := range m.stateNames {
-				v := 0.0
-				if sr.states[j] {
-					v = 1
-				}
-				writeSample(b, m.family, m.labelNames, sr.labels, m.family, sn, v)
-			}
-		}
-	}
-}
-
-// writeSample writes `name{l1="v1",...,extra="x"} value`. names and vals are
-// aligned; extra (when xName is set) goes last.
-func writeSample(b *strings.Builder, name string, names, vals []string, xName, xVal string, v float64) {
-	b.WriteString(name)
-	if len(names) > 0 || xName != "" {
-		b.WriteByte('{')
-		for i, n := range names {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			b.WriteString(n + `="` + escapeLabel(vals[i]) + `"`)
-		}
-		if xName != "" {
-			if len(names) > 0 {
-				b.WriteByte(',')
-			}
-			b.WriteString(xName + `="` + escapeLabel(xVal) + `"`)
-		}
-		b.WriteByte('}')
-	}
-	b.WriteByte(' ')
-	b.WriteString(fmtFloat(v))
-	b.WriteByte('\n')
-}
-
-func fmtFloat(v float64) string {
-	switch {
-	case math.IsInf(v, 1):
-		return "+Inf"
-	case math.IsInf(v, -1):
-		return "-Inf"
-	case math.IsNaN(v):
-		return "NaN"
-	}
-	return strconv.FormatFloat(v, 'g', -1, 64)
-}
-
-func escapeLabel(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, "\n", `\n`)
-	return strings.ReplaceAll(s, `"`, `\"`)
-}
-
-func escapeHelp(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	return strings.ReplaceAll(s, "\n", `\n`)
 }
 
 // Stats is the /stats JSON document: the same metrics as /metrics, shaped for
