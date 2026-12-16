@@ -223,9 +223,11 @@ func (s *Server) Start(ctx context.Context) error {
 	mux.HandleFunc("/v1/chat/completions", s.handleChatCompletions)
 	mux.HandleFunc("/v1/models", s.handleModels)
 	mux.HandleFunc("/v1/completions", s.handleCompletions)
-	// Metrics defined by the selector config (metrics:), and a JSON view of them.
+	// Metrics defined by the selector config (metrics:): Vega-Lite specs, the raw
+	// data as JSON, and a page that draws the specs.
 	mux.HandleFunc("/metrics", s.handleMetrics)
 	mux.HandleFunc("/stats", s.handleStats)
+	mux.HandleFunc("/dashboard", s.handleDashboard)
 	// Health check
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -705,9 +707,9 @@ func (s *Server) scrapeEnvs() []selector.Env {
 	return s.engine.ProviderEnvs(ids)
 }
 
-// handleMetrics serves the metrics defined by the selector config. The format
-// follows the Accept header: OpenMetrics text when asked for, otherwise the
-// Prometheus text format.
+// handleMetrics serves the metrics defined by the selector config as a JSON
+// array of Vega-Lite specs, one per metric, each with its data inlined and
+// drawn as the chart its `chart:` hint names. /dashboard renders them.
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	if s.engine == nil {
 		http.NotFound(w, r)
@@ -717,15 +719,15 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "invalid_request_error", "method_not_allowed", "method not allowed")
 		return
 	}
-	om := selector.NegotiateOpenMetrics(r.Header.Get("Accept"))
-	if om {
-		w.Header().Set("Content-Type", selector.ContentTypeOpenMetrics)
-	} else {
-		w.Header().Set("Content-Type", selector.ContentTypePrometheus)
-	}
-	if err := s.engine.WriteMetrics(w, om, s.scrapeEnvs()); err != nil {
-		log.Printf("metrics: write: %v", err)
-	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(s.engine.Specs(s.scrapeEnvs()))
+}
+
+// handleDashboard serves a page that samples /stats and draws every metric
+// over time (see dashboard.go).
+func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	io.WriteString(w, dashboardHTML)
 }
 
 // handleStats serves the same metrics as JSON with a chart hint per metric
