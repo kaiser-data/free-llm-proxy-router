@@ -1,4 +1,4 @@
-package strategy
+package selector
 
 import (
 	"errors"

@@ -13,9 +13,8 @@ import (
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/bench"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/ratelimit"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/reliability"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/strategy"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/selector"
 )
 
 var (
@@ -50,16 +49,20 @@ func runBench(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("loading catalog: %w", err)
 	}
 
-	// Build all strategies
+	// One strategy per routable agent/preset of the selector engine.
 	relTracker := reliability.New()
 	reliability.Load(relTracker, config.StateFilePath("reliability.json"))
-	rateLimiter := ratelimit.NewGlobalTracker()
-	stratReg := strategy.NewRegistry(relTracker, rateLimiter, "", "gemini-2.0-flash-lite", 3, 5, strategy.LongContextOptions{})
-
-	var strategies []strategy.Strategy
-	for _, name := range stratReg.Names() {
-		s, _ := stratReg.Get(name)
-		strategies = append(strategies, s)
+	scfg, err := selector.BuildConfig(cfg.File, cfg.Proxy.Strategy)
+	if err != nil {
+		return fmt.Errorf("selector config: %w", err)
+	}
+	engine, err := selector.Compile(scfg, selector.WithSuccessRate(relTracker.SuccessRate))
+	if err != nil {
+		return fmt.Errorf("selector config: %w", err)
+	}
+	var strategies []selector.Strategy
+	for _, name := range engine.AgentNames() {
+		strategies = append(strategies, engine.Strategy(name))
 	}
 
 	runner := &bench.Runner{

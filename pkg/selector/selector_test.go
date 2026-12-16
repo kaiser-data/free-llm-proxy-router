@@ -2,7 +2,10 @@ package selector
 
 import (
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 )
 
 func TestSelectorEntryShortForm(t *testing.T) {
@@ -145,161 +148,203 @@ func TestBuiltinPresets(t *testing.T) {
 	}
 }
 
-func TestMetricRegistryCounter(t *testing.T) {
-	r := NewMetricRegistry()
-	def := &MetricDef{Name: "requests_total", Type: MetricTypeCounter}
-	if err := r.RegisterMetric("requests_total", def); err != nil {
-		t.Fatalf("RegisterMetric: %v", err)
+func mustCompile(t *testing.T, y string, opts ...Option) *Engine {
+	t.Helper()
+	cfg, err := ParseConfig([]byte(y))
+	if err != nil {
+		t.Fatalf("ParseConfig: %v", err)
 	}
-
-	r.Observe("requests_total", 1, map[string]string{"agent": "default"})
-	r.Observe("requests_total", 1, map[string]string{"agent": "default"})
-	r.Observe("requests_total", 1, map[string]string{"agent": "other"})
-
-	obs := r.Scrape()
-	found := make(map[string]float64)
-	for _, o := range obs {
-		key := labelKey(o.Labels)
-		found[key] = o.Value
+	e, err := Compile(cfg, opts...)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
 	}
+	return e
+}
 
-	if found["agent=default"] != 2 {
-		t.Errorf("expected counter value 2 for agent=default, got %v", found["agent=default"])
+func compileErr(t *testing.T, y string) string {
+	t.Helper()
+	cfg, err := ParseConfig([]byte(y))
+	if err != nil {
+		return err.Error()
 	}
-	if found["agent=other"] != 1 {
-		t.Errorf("expected counter value 1 for agent=other, got %v", found["agent=other"])
+	_, err = Compile(cfg)
+	if err == nil {
+		t.Fatalf("expected a compile error for:\n%s", y)
+	}
+	return err.Error()
+}
+
+func twoModels() []catalog.CatalogEntry {
+	return []catalog.CatalogEntry{
+		{ProviderID: "groq", ModelID: "a-8b", IsFree: true, ContextWindow: 1000},
+		{ProviderID: "gemini", ModelID: "b-70b", IsFree: true, ContextWindow: 5000},
+		{ProviderID: "paid", ModelID: "c-8b", IsFree: false},
 	}
 }
 
-func TestMetricRegistryGauge(t *testing.T) {
-	r := NewMetricRegistry()
-	def := &MetricDef{Name: "concurrent_requests", Type: MetricTypeGauge}
-	if err := r.RegisterMetric("concurrent_requests", def); err != nil {
-		t.Fatalf("RegisterMetric: %v", err)
+func ids(r []RankedEntry) string {
+	var s []string
+	for _, e := range r {
+		s = append(s, e.ProviderID+"/"+e.ModelID)
 	}
+	return strings.Join(s, ",")
+}
 
-	r.Observe("concurrent_requests", 5, nil)
-	r.Observe("concurrent_requests", 3, nil)
-
-	obs := r.Scrape()
-	if len(obs) != 1 {
-		t.Fatalf("expected 1 observation, got %d", len(obs))
+func TestYAMLForms(t *testing.T) {
+	e := mustCompile(t, `
+selectors:
+  big: Context > 2000
+  fast:
+    expr: 'Provider == "groq" ? 1 : 2'
+    unknown: drop
+    help: groq first
+agents:
+  default:
+    selectors:
+      - big
+      - {name: inline, expr: "-ParamsB"}
+      - {expr: "0"}
+  quick:
+    selectors: [fast]
+    max_tokens_cap: 64
+`)
+	if got := ids(e.Rank("default", Request{}, twoModels())); got != "gemini/b-70b" {
+		t.Errorf("default = %q", got) // big drops groq (Context 1000)
 	}
-	if obs[0].Value != 3 {
-		t.Errorf("expected gauge value 3, got %v", obs[0].Value)
+	if got := ids(e.Rank("quick", Request{}, twoModels())); got != "groq/a-8b,gemini/b-70b" {
+		t.Errorf("quick = %q", got)
+	}
+	if e.Agent("quick").MaxTokensCap != 64 {
+		t.Error("max_tokens_cap lost")
 	}
 }
 
-func TestMetricRegistryCardinalityGuard(t *testing.T) {
-	r := NewMetricRegistry()
-	r.cardinality = 2
-	def := &MetricDef{Name: "test_counter", Type: MetricTypeCounter}
-	if err := r.RegisterMetric("test_counter", def); err != nil {
-		t.Fatalf("RegisterMetric: %v", err)
-	}
-
-	r.Observe("test_counter", 1, map[string]string{"a": "1"})
-	r.Observe("test_counter", 1, map[string]string{"a": "2"})
-	r.Observe("test_counter", 1, map[string]string{"a": "3"}) // should be dropped
-
-	if r.DroppedSeries() != 1 {
-		t.Errorf("expected 1 dropped series, got %d", r.DroppedSeries())
-	}
-
-	obs := r.Scrape()
-	if len(obs) != 2 {
-		t.Errorf("expected 2 observations, got %d", len(obs))
-	}
-}
-
-func TestOpenMetricsWriter(t *testing.T) {
-	r := NewMetricRegistry()
-	def := &MetricDef{
-		Name:  "test_counter",
-		Type:  MetricTypeCounter,
-		Help:  "A test counter",
-		Unit:  "requests",
-	}
-	if err := r.RegisterMetric("test_counter", def); err != nil {
-		t.Fatalf("RegisterMetric: %v", err)
-	}
-
-	r.Observe("test_counter", 1, map[string]string{"agent": "default"})
-	r.Observe("test_counter", 2, map[string]string{"agent": "other"})
-
-	w := NewOpenMetricsWriter()
-	output := w.Write(r)
-
-	if !strings.Contains(output, "# HELP test_counter A test counter") {
-		t.Errorf("missing HELP line in output:\n%s", output)
-	}
-	if !strings.Contains(output, "# TYPE test_counter counter") {
-		t.Errorf("missing TYPE line in output:\n%s", output)
-	}
-	if !strings.Contains(output, "# UNIT test_counter requests") {
-		t.Errorf("missing UNIT line in output:\n%s", output)
-	}
-	if !strings.Contains(output, "# EOF") {
-		t.Errorf("missing EOF line in output:\n%s", output)
-	}
-}
-
-func TestLabelKey(t *testing.T) {
-	tests := []struct {
-		labels map[string]string
-		want   string
-	}{
-		{nil, ""},
-		{map[string]string{}, ""},
-		{map[string]string{"b": "2", "a": "1"}, "a=1|b=2"},
-		{map[string]string{"a": "1"}, "a=1"},
-	}
-	for _, tt := range tests {
-		got := labelKey(tt.labels)
-		if got != tt.want {
-			t.Errorf("labelKey(%v) = %q, want %q", tt.labels, got, tt.want)
+func TestStrictYAML(t *testing.T) {
+	for _, y := range []string{
+		"agents:\n  default:\n    bogus: 1\n",
+		"selectors:\n  x:\n    expr: \"1\"\n    nope: 1\n",
+		"metrics:\n  m:\n    type: counter\n    nope: 1\n",
+		"agents:\n  default:\n    selectors:\n      - {expr: \"1\", typo: 2}\n",
+	} {
+		if msg := compileErr(t, y); !strings.Contains(msg, "unknown key") {
+			t.Errorf("want unknown key error, got %q", msg)
 		}
 	}
 }
 
-func TestCompileMetrics(t *testing.T) {
-	engine := &SelectorEngine{cardinalityGuard: 1000}
-	metrics := map[string]MetricConfig{
-		"requests": {
-			Type: MetricTypeCounter,
-			Help: "Total requests",
-			Selectors: []SelectorRef{
-				{Expr: `1`, inline: true},
-			},
-			Labels: map[string]SelectorRef{
-				"agent": {Expr: `Agent`, inline: true},
-			},
-		},
+func TestCompileErrorsNameTheirSource(t *testing.T) {
+	cases := []struct{ y, want string }{
+		{"agents:\n  default: {}\n  bad:\n    selectors: [\"ParamsB +\"]\n", `agents["bad"] selector #1`},
+		{"selectors:\n  broken: \"1 +\"\nagents:\n  default: {}\n", `selectors["broken"]`},
+		{"agents:\n  other: {}\n", `missing required agent "default"`},
+		{"agents:\n  default:\n    selectors: [nosuchthing]\n", "neither a selector"},
+		{"agents:\n  default:\n    selectors: [LatencyMs]\n", "not available in the select context"},
+		{"agents:\n  default: {}\nmetrics:\n  m: {type: wat}\n", `metrics["m"]`},
+		{"agents:\n  default: {}\nmetrics:\n  m: {type: histogram, selectors: [LatencyMs]}\n", "requires buckets"},
+		{"agents:\n  default: {}\nmetrics:\n  m:\n    type: counter\n    labels: {x: Model}\n", "unbounded"},
+		{"agents:\n  default: {}\nmetrics:\n  m:\n    type: counter\n    labels: {x: LatencyMs}\n", "unbounded"},
+		{"agents:\n  default:\n    selectors: [{name: s, unknown: maybe, expr: \"1\"}]\n", "keep or drop"},
+		{"agents:\n  default: {}\nmetrics:\n  m: {type: gauge, unit: seconds, selectors: [SuccessRate]}\n", "unit"},
 	}
-	defs, err := CompileMetrics(metrics, engine)
-	if err != nil {
-		t.Fatalf("CompileMetrics: %v", err)
-	}
-	if _, ok := defs["requests"]; !ok {
-		t.Error("expected requests metric def")
-	}
-	if defs["requests"].ValueSelector == nil {
-		t.Error("expected value selector to be compiled")
-	}
-	if _, ok := defs["requests"].LabelSelectors["agent"]; !ok {
-		t.Error("expected agent label selector")
+	for _, c := range cases {
+		if msg := compileErr(t, c.y); !strings.Contains(msg, c.want) {
+			t.Errorf("error %q does not contain %q", msg, c.want)
+		}
 	}
 }
 
-func TestCompileMetricsMissingValueSelector(t *testing.T) {
-	engine := &SelectorEngine{}
-	metrics := map[string]MetricConfig{
-		"requests": {
-			Type: MetricTypeCounter,
-		},
+func TestSemanticsDropAccumulateUnknown(t *testing.T) {
+	e := mustCompile(t, `
+selectors:
+  keepdrop: "Meta.nope + 1"
+  dropdrop: {expr: "Meta.nope + 1", unknown: drop}
+agents:
+  default: {selectors: [{expr: "ParamsB"}, {expr: "ParamsB"}]}
+  lenient: {selectors: [keepdrop]}
+  strict: {selectors: [dropdrop]}
+`)
+	r := e.Rank("default", Request{}, twoModels())
+	if len(r) != 2 || r[0].Score != 16 || r[1].Score != 140 {
+		t.Errorf("numbers must accumulate (8+8, 70+70): %+v", r)
 	}
-	_, err := CompileMetrics(metrics, engine)
-	if err == nil {
-		t.Error("expected error for counter without value selector")
+	if got := len(e.Rank("lenient", Request{}, twoModels())); got != 2 {
+		t.Errorf("unknown: keep kept %d, want 2", got)
 	}
+	if got := len(e.Rank("strict", Request{}, twoModels())); got != 0 {
+		t.Errorf("unknown: drop kept %d, want 0", got)
+	}
+}
+
+func TestAgentChoiceAndImplicitDefault(t *testing.T) {
+	e := mustCompile(t, "agents:\n  default:\n    selectors: [speed]\n")
+	if !e.Has("speed") || !e.Has("default") || e.Has("nope") {
+		t.Error("Has wrong")
+	}
+	// Preset names route without being declared; unknown names use default.
+	if ids(e.Rank("economical", Request{}, twoModels())) != "groq/a-8b,gemini/b-70b" {
+		t.Error("economical preset by model name")
+	}
+	if ids(e.Rank("whatever", Request{}, twoModels())) != "groq/a-8b,gemini/b-70b" {
+		t.Error("unknown name must use the default agent")
+	}
+}
+
+func TestParallelAgentKeepsBestPerProvider(t *testing.T) {
+	e := mustCompile(t, "agents:\n  default:\n    selectors: [\"ParamsB\"]\n    parallel: 1\n")
+	entries := append(twoModels(), catalog.CatalogEntry{ProviderID: "groq", ModelID: "z-1b", IsFree: true})
+	if got := ids(e.Rank("default", Request{}, entries)); got != "groq/z-1b" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestReloadSwapsAtomicallyAndKeepsOldOnError(t *testing.T) {
+	e := mustCompile(t, "agents:\n  default:\n    selectors: [\"-ParamsB\"]\n")
+	if ids(e.Rank("default", Request{}, twoModels())) != "gemini/b-70b,groq/a-8b" {
+		t.Fatal("initial order")
+	}
+	good, _ := ParseConfig([]byte("agents:\n  default:\n    selectors: [\"ParamsB\"]\n"))
+	if err := e.Reload(good); err != nil {
+		t.Fatal(err)
+	}
+	if ids(e.Rank("default", Request{}, twoModels())) != "groq/a-8b,gemini/b-70b" {
+		t.Error("reload not applied")
+	}
+	bad, _ := ParseConfig([]byte("agents:\n  default:\n    selectors: [\"ParamsB +\"]\n"))
+	if err := e.Reload(bad); err == nil {
+		t.Fatal("bad reload accepted")
+	}
+	if ids(e.Rank("default", Request{}, twoModels())) != "groq/a-8b,gemini/b-70b" {
+		t.Error("failed reload changed the config")
+	}
+}
+
+func TestUnusedSelectorWarning(t *testing.T) {
+	e := mustCompile(t, "selectors:\n  lonely: ParamsB\nagents:\n  default: {}\n")
+	if w := e.Warnings(); len(w) != 1 || !strings.Contains(w[0], "lonely") {
+		t.Errorf("warnings = %v", w)
+	}
+}
+
+// Many goroutines share the VM pool and the swapped state; run with -race.
+func TestConcurrentRankReloadRecord(t *testing.T) {
+	e := MustDefaultEngine()
+	cfg, _ := BuildConfig("", "speed")
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				switch {
+				case i == 0:
+					_ = e.Reload(cfg)
+				case i%2 == 0:
+					e.Record(&Env{Agent: "default", Provider: "groq", Status: 200, LatencyMs: 10})
+				default:
+					e.Rank("default", Request{}, twoModels())
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
 }

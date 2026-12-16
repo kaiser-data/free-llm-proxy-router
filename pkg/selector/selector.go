@@ -3,434 +3,771 @@ package selector
 import (
 	"errors"
 	"fmt"
+	"log"
+	"math"
+	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/expr-lang/expr"
+	"github.com/expr-lang/expr/ast"
 	"github.com/expr-lang/expr/vm"
+
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
 )
 
-// selectorResult is the result of evaluating a selector against a subject.
-type selectorResult struct {
-	value any // numeric value, true/false, or string for label selectors
-	drops  bool  // true if the selector dropped the subject
-	isStr  bool  // true if the value is a string (for label selectors)
+// Evaluation contexts. A selector is compiled for one context and may only
+// read the Env fields valid there (see contextFields).
+const (
+	ctxSelect = "select" // agents: rank candidate models
+	ctxRecord = "record" // metrics: counters and histograms, once per finished request
+	ctxScrape = "scrape" // metrics: gauges and statesets, once per provider per scrape
+)
+
+// Unknown policies: what a selector does when it cannot decide (the
+// expression fails or yields nil, typically a missing Meta key).
+const (
+	unknownKeep = "keep"
+	unknownDrop = "drop"
+)
+
+// options configures an Engine.
+type options struct {
+	successRate  func(provider string) float64
+	rateHeadroom func(provider string) float64
+	cooldown     func(provider string) bool
+	fanOut       int
+	cardinality  int
 }
 
-// compiledSelector holds a compiled expr expression plus its context and metadata.
-type compiledSelector struct {
-	// program is the compiled expr program.
-	program *vm.Program
+// Option configures an Engine.
+type Option func(*options)
 
-	// context is the evaluation context: "select", "record", or "scrape".
-	context string
-
-	// unknown is the policy for when a field is missing: "keep" or "drop".
-	unknown string
-
-	// name is the selector name for error messages.
-	name string
-
-	// exprStr is the original expression string (for error messages).
-	exprStr string
-
-	// fieldsUsed is the set of Env field names referenced in this selector.
-	fieldsUsed map[string]bool
+// WithSuccessRate supplies the provider success rate (0..1) behind Env.SuccessRate.
+func WithSuccessRate(f func(provider string) float64) Option {
+	return func(o *options) { o.successRate = f }
 }
 
-// compiledSelectors holds all compiled selectors for one context.
-type compiledSelectors struct {
-	// selectors maps name → compiledSelector
-	selectors map[string]*compiledSelector
-
-	// exprs maps name → original expression string (for error messages)
-	exprs map[string]string
-
-	// unknowns maps name → unknown policy
-	unknowns map[string]string
-
-	// fieldsUsed tracks which Env fields are referenced in each selector, for context checks.
-	fieldsUsed map[string]map[string]bool // name → field → true
-
+// WithRateHeadroom supplies the remaining rate allowance (0..1) behind Env.RateHeadroom.
+func WithRateHeadroom(f func(provider string) float64) Option {
+	return func(o *options) { o.rateHeadroom = f }
 }
 
-// SelectorEngine is the generic selector engine built on github.com/expr-lang/expr.
-// It replaces the 13-strategy/Registry/filter-chain system with a single library
-// of named selectors used by both agents and metrics.
-type SelectorEngine struct {
-	// compiled is the set of compiled selectors, swapped atomically on reload.
-	compiled atomicValue
-
-	// warnOnUnused tracks whether to warn about block entries referenced by no agent or metric.
-	warnOnUnused bool
-
-	// cardinalityGuard caps distinct label combinations per metric.
-	cardinalityGuard int
-
-	// metricDroppedSeriesTotal is incremented when the cardinality guard drops observations.
-	metricDroppedSeriesTotal func(int64)
+// WithCooldown supplies Env.CooldownActive for scrape-time selectors.
+func WithCooldown(f func(provider string) bool) Option {
+	return func(o *options) { o.cooldown = f }
 }
 
-// atomicValue is a thread-safe wrapper for swapping a value atomically.
-type atomicValue struct {
-	val atomic.Pointer[compiledSelectors]
-}
-
-// get returns the current value.
-func (a *atomicValue) get() *compiledSelectors {
-	return a.val.Load()
-}
-
-// set swaps the value atomically, returning the old value.
-func (a *atomicValue) set(newVal *compiledSelectors) *compiledSelectors {
-	return a.val.Swap(newVal)
-}
-
-// Compile compiles the selectors block, all agents and all metrics once at startup
-// and on reload. It fails with errors that name the block entry, agent or metric
-// and the selector for: unknown references, duplicate names, bad expressions,
-// a missing default agent, unknown metric type, histogram without buckets,
-// and unknown YAML keys.
-func Compile(cfg *Config) (*SelectorEngine, error) {
-	engine := &SelectorEngine{
-		cardinalityGuard: 1000,
+// WithParallelFanOut sets how many providers the built-in "parallel" agent keeps.
+func WithParallelFanOut(n int) Option {
+	return func(o *options) {
+		if n > 0 {
+			o.fanOut = n
+		}
 	}
+}
 
-	// 1. Validate and compile the top-level selectors block.
-	if err := engine.compileSelectorsBlock(cfg.Selectors); err != nil {
+// WithCardinalityLimit caps the distinct label combinations per metric.
+func WithCardinalityLimit(n int) Option {
+	return func(o *options) {
+		if n > 0 {
+			o.cardinality = n
+		}
+	}
+}
+
+func defaultOptions() options {
+	return options{
+		successRate:  func(string) float64 { return 1.0 },
+		rateHeadroom: func(string) float64 { return 1.0 },
+		cooldown:     func(string) bool { return false },
+		fanOut:       3,
+		cardinality:  defaultCardinalityGuard,
+	}
+}
+
+// Engine is the selector engine built on github.com/expr-lang/expr. Agents
+// rank models with it and metrics are defined with it. Compiled state is
+// swapped atomically on Reload, so requests never see a half-built config.
+type Engine struct {
+	opts    options
+	st      atomic.Pointer[state]
+	dropped atomic.Int64 // series dropped by the cardinality guard
+}
+
+// state is one immutable compiled configuration.
+type state struct {
+	agents   map[string]*agent
+	metrics  []*metric // sorted by name
+	warnings []string
+}
+
+// agent is a compiled agent: an ordered selector list plus routing options.
+type agent struct {
+	name         string
+	sels         []*compiledSelector
+	parallel     int
+	orNative     bool
+	maxTokensCap int
+
+	// What the selectors read, so ranking fetches only what is needed.
+	needCaps, needFamily, needSuccess, needHeadroom, needTools bool
+}
+
+// AgentInfo describes an agent to the proxy.
+type AgentInfo struct {
+	Name                     string
+	Parallel                 int
+	OpenRouterNativeFallback bool
+	MaxTokensCap             int
+}
+
+// Compile builds an Engine from cfg. It validates and compiles every block
+// entry, agent and metric once, and fails with an error that names the block
+// entry, agent or metric and the selector at fault: unknown references, bad
+// expressions, fields outside the selector's context, a missing default
+// agent, unknown metric type, histogram without buckets.
+func Compile(cfg *Config, opts ...Option) (*Engine, error) {
+	e := &Engine{opts: defaultOptions()}
+	for _, o := range opts {
+		o(&e.opts)
+	}
+	st, err := e.build(cfg, nil)
+	if err != nil {
 		return nil, err
 	}
+	e.st.Store(st)
+	return e, nil
+}
 
-	// 2. Validate agents have a default agent.
+// Reload compiles cfg and swaps it in atomically. On error the previous
+// configuration stays in force. Metric series carry over for metrics whose
+// shape (type, labels, buckets) did not change.
+func (e *Engine) Reload(cfg *Config) error {
+	st, err := e.build(cfg, e.st.Load())
+	if err != nil {
+		return err
+	}
+	e.st.Store(st)
+	return nil
+}
+
+// Warnings lists non-fatal findings of the current config, such as block
+// entries that no agent or metric references.
+func (e *Engine) Warnings() []string {
+	return append([]string(nil), e.st.Load().warnings...)
+}
+
+// Has reports whether name is an agent (configured or built-in preset).
+func (e *Engine) Has(name string) bool {
+	_, ok := e.st.Load().agents[name]
+	return ok
+}
+
+// AgentNames returns every routable agent name, sorted.
+func (e *Engine) AgentNames() []string {
+	st := e.st.Load()
+	names := make([]string, 0, len(st.agents))
+	for n := range st.agents {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Agent returns the options of the named agent, falling back to "default".
+func (e *Engine) Agent(name string) AgentInfo {
+	a := e.st.Load().pick(name)
+	return AgentInfo{Name: a.name, Parallel: a.parallel, OpenRouterNativeFallback: a.orNative, MaxTokensCap: a.maxTokensCap}
+}
+
+// pick returns the agent called name, or the default agent.
+func (st *state) pick(name string) *agent {
+	if a, ok := st.agents[name]; ok {
+		return a
+	}
+	return st.agents["default"]
+}
+
+// build compiles cfg into a new state.
+func (e *Engine) build(cfg *Config, prev *state) (*state, error) {
+	if cfg == nil {
+		return nil, errors.New("selector: nil config")
+	}
+	c := &compiler{
+		block: BuiltinPresets(),
+		user:  map[string]bool{},
+		cache: map[string]*compiledSelector{},
+		used:  map[string]bool{},
+	}
+
+	// 1. The selectors block: user entries override built-in presets. Every
+	//    entry must at least be a valid expression.
+	for name, entry := range cfg.Selectors {
+		if strings.TrimSpace(name) == "" {
+			return nil, errors.New("selectors: entry with an empty name")
+		}
+		c.block[name] = entry
+		c.user[name] = true
+	}
+	for _, name := range sortedKeys(c.block) {
+		entry := c.block[name]
+		if err := checkUnknownPolicy(entry.Unknown); err != nil {
+			return nil, fmt.Errorf("selectors[%q]: %w", name, err)
+		}
+		if _, err := compileSelector(name, entry.Expr, "", entry.Unknown); err != nil {
+			return nil, fmt.Errorf("selectors[%q]: %w", name, err)
+		}
+	}
+
+	st := &state{agents: map[string]*agent{}}
+
+	// 2. Agents.
 	if _, ok := cfg.Agents["default"]; !ok {
-		return nil, errors.New("proxy: missing default agent in config")
+		return nil, errors.New(`agents: missing required agent "default"`)
+	}
+	for _, name := range sortedKeys(cfg.Agents) {
+		ac := cfg.Agents[name]
+		if ac.Parallel < 0 {
+			return nil, fmt.Errorf("agents[%q]: parallel must not be negative", name)
+		}
+		if ac.MaxTokensCap < 0 {
+			return nil, fmt.Errorf("agents[%q]: max_tokens_cap must not be negative", name)
+		}
+		ag := &agent{name: name, parallel: ac.Parallel, orNative: ac.OpenRouterNativeFallback, maxTokensCap: ac.MaxTokensCap}
+		for i, ref := range ac.Selectors {
+			sel, err := c.ref(ref, ctxSelect)
+			if err != nil {
+				return nil, fmt.Errorf("agents[%q] selector #%d: %w", name, i+1, err)
+			}
+			ag.sels = append(ag.sels, sel)
+		}
+		ag.finish()
+		st.agents[name] = ag
 	}
 
-	// 3. Validate metrics.
-	if err := engine.compileMetrics(cfg.Metrics); err != nil {
+	// 3. Metrics.
+	metrics, err := e.buildMetrics(cfg.Metrics, c, prev)
+	if err != nil {
 		return nil, err
 	}
+	st.metrics = metrics
 
-	// 4. Warn about block entries referenced by no agent or metric.
-	engine.warnAboutUnused()
-
-	return engine, nil
-}
-
-// compileSelectorsBlock validates and compiles the top-level selectors: block.
-// It supports both short form (plain string expression) and long form (object with expr, unknown, help).
-func (e *SelectorEngine) compileSelectorsBlock(selectors map[string]SelectorEntry) error {
-	compiled := compiledSelectors{
-		selectors: make(map[string]*compiledSelector),
-		exprs:     make(map[string]string),
-		unknowns:  make(map[string]string),
-		fieldsUsed: make(map[string]map[string]bool),
+	// 4. Block entries nobody references (before implicit agents are added).
+	for _, name := range sortedKeys(c.user) {
+		if !c.used[name] {
+			st.warnings = append(st.warnings, fmt.Sprintf("selectors[%q] is referenced by no agent or metric", name))
+		}
 	}
 
-	for name, entry := range selectors {
-		var exprStr string
-		var unknown string
-
-		// Handle both short form (plain string) and long form (object).
-		// The YAML unmarshaling already gives us the structured entry.
-		exprStr = entry.Expr
-		unknown = entry.Unknown
-
-		if exprStr == "" {
-			return fmt.Errorf("selectors[%q]: empty expression", name)
+	// 5. Every block entry that works as a ranking selector is also routable
+	//    by name (model: "speed"), unless an agent of that name exists.
+	for _, name := range sortedKeys(c.block) {
+		if _, ok := st.agents[name]; ok {
+			continue
 		}
-
-		// Compile the expression for the "select" context.
-		comp, err := compileSelector(exprStr, "select", nil)
+		sel, err := c.ref(SelectorRef{Name: name}, ctxSelect)
 		if err != nil {
-			return fmt.Errorf("selectors[%q]: %w", name, err)
+			continue // e.g. reads record-only fields: usable by metrics only
 		}
-
-		compiled.selectors[name] = comp
-		compiled.exprs[name] = exprStr
-		compiled.unknowns[name] = unknown
-
-		// Track fields used.
-		fields := extractFieldNames(exprStr)
-		compiled.fieldsUsed[name] = fields
+		ag := &agent{name: name, sels: []*compiledSelector{sel}}
+		if name == "parallel" {
+			ag.parallel = e.opts.fanOut
+		}
+		ag.finish()
+		st.agents[name] = ag
 	}
 
-	e.compiled.set(&compiled)
-	return nil
+	for _, w := range st.warnings {
+		log.Printf("selector: warning: %s", w)
+	}
+	return st, nil
 }
 
-// compileMetrics validates and compiles all metrics configurations.
-func (e *SelectorEngine) compileMetrics(metrics map[string]MetricConfig) error {
-	for name, m := range metrics {
-		// Validate metric type.
-		if m.Type != "counter" && m.Type != "gauge" && m.Type != "histogram" && m.Type != "stateset" {
-			return fmt.Errorf("metrics[%q]: unknown type %q", name, m.Type)
-		}
-
-		// Validate histogram has buckets.
-		if m.Type == "histogram" && len(m.Buckets) == 0 {
-			return fmt.Errorf("metrics[%q]: histogram requires buckets", name)
-		}
-
-		// Compile selectors if present.
-		for _, sel := range m.Selectors {
-			exprStr := sel.Expr
-			if exprStr == "" {
-				continue // selectors without expr are optional (e.g. gauge with only labels)
-			}
-			_, err := compileSelector(exprStr, "record", nil)
-			if err != nil {
-				return fmt.Errorf("metrics[%q] selector %q: %w", name, sel.Name, err)
-			}
-			// Store compiled selector for this metric
-			// ... (we'll handle this through the metric config)
-		}
+// finish derives what the agent's selectors read.
+func (a *agent) finish() {
+	for _, s := range a.sels {
+		a.needCaps = a.needCaps || s.fields["Caps"]
+		a.needFamily = a.needFamily || s.fields["Family"]
+		a.needSuccess = a.needSuccess || s.fields["SuccessRate"]
+		a.needHeadroom = a.needHeadroom || s.fields["RateHeadroom"]
+		a.needTools = a.needTools || s.fields["ToolsSupported"]
 	}
-	return nil
 }
 
-// warnAboutUnused warns about block entries referenced by no agent or metric.
-func (e *SelectorEngine) warnAboutUnused() {
-	// ... implementation: check which selector names are referenced in agents and metrics
+// compiler resolves selector references and caches what it compiled.
+type compiler struct {
+	block map[string]SelectorEntry // presets + user entries
+	user  map[string]bool          // names the user defined
+	cache map[string]*compiledSelector
+	used  map[string]bool // block names referenced by an agent or metric
 }
 
-// EvaluateSelector evaluates a named selector against an Env and returns the result.
-func (e *SelectorEngine) EvaluateSelector(name string, env Env) selectorResult {
-	compiled := e.compiled.get()
-	if compiled == nil {
-		return selectorResult{drops: true}
+// ref compiles one selector reference for a context. A string that names a
+// block entry is a reference; any other string is read as an expression, so
+// metrics can write `agent: Agent`.
+func (c *compiler) ref(r SelectorRef, ctx string) (*compiledSelector, error) {
+	if err := checkUnknownPolicy(r.Unknown); err != nil {
+		return nil, err
 	}
-	sel, ok := compiled.selectors[name]
-	if !ok {
-		return selectorResult{drops: true}
-	}
-	return sel.Evaluate(env)
-}
-
-// evaluateBatch evaluates a list of compiled selectors against one subject, in order.
-// It returns the final result after all selectors (or the first drop).
-func evaluateBatch(subject Env, selectors []*compiledSelector) selectorResult {
-	result := selectorResult{}
-	for _, sel := range selectors {
-		r := sel.Evaluate(subject)
-		if r.drops {
-			return r // drop short-circuits the rest
+	if r.IsInline() {
+		name := r.Name
+		if name == "" {
+			name = "inline"
 		}
-		// Accumulate numeric values (for metrics: counter increment, histogram observation)
-		if r.value != nil {
-			// Add to running total - handled by caller
-		}
-		// For label selectors, capture the string result
-		if r.isStr {
-			// ... handled by caller
-		}
+		return compileSelector(name, r.Expr, ctx, r.Unknown)
 	}
-	return result
+	if r.Name == "" {
+		return nil, errors.New("selector reference has neither a name nor an expr")
+	}
+	if entry, ok := c.block[r.Name]; ok {
+		c.used[r.Name] = true
+		unknown := entry.Unknown
+		if r.Unknown != "" {
+			unknown = r.Unknown
+		}
+		key := r.Name + "\x00" + ctx + "\x00" + unknown
+		if s, ok := c.cache[key]; ok {
+			return s, nil
+		}
+		s, err := compileSelector(r.Name, entry.Expr, ctx, unknown)
+		if err != nil {
+			return nil, fmt.Errorf("selector %q: %w", r.Name, err)
+		}
+		c.cache[key] = s
+		return s, nil
+	}
+	s, err := compileSelector(r.Name, r.Name, ctx, r.Unknown)
+	if err != nil {
+		return nil, fmt.Errorf("%q is neither a selector in the selectors block nor a valid expression (%v)", r.Name, err)
+	}
+	return s, nil
 }
 
-// EvaluateLabelSelector evaluates a selector in label context and returns a string value.
-// The result is converted to a string. Non-scalar results are a compile-time error where detectable.
-func (e *SelectorEngine) EvaluateLabelSelector(name string, env Env) (string, error) {
-	compiled := e.compiled.get()
-	if compiled == nil {
-		return "unknown", errors.New("selector engine not initialized")
+func checkUnknownPolicy(u string) error {
+	switch u {
+	case "", unknownKeep, unknownDrop:
+		return nil
 	}
-	sel, ok := compiled.selectors[name]
-	if !ok {
-		return "unknown", nil
-	}
-	r := sel.Evaluate(env)
-	if r.isStr {
-		return r.value.(string), nil
-	}
-	// Try to convert to string
-	if r.value != nil {
-		return fmt.Sprintf("%v", r.value), nil
-	}
-	return "unknown", nil
+	return fmt.Errorf("unknown must be keep or drop, got %q", u)
 }
 
-// extractFieldNames extracts the Env field names referenced in an expr expression.
-// This is used for context validation.
-func extractFieldNames(exprStr string) map[string]bool {
-	// Simple extraction: look for identifiers that match Env field names
-	// This is a best-effort approach; a full parser would be more robust.
+// compiledSelector holds a compiled expr program plus its context and policy.
+type compiledSelector struct {
+	name    string
+	exprStr string
+	context string
+	unknown string // keep | drop
+	program *vm.Program
+	// fields is the set of Env fields the expression reads.
+	fields map[string]bool
+	// rootIdent is the Env field the whole expression is, when it is one
+	// (`Model`, `Meta.key`); used to reject unbounded label sources.
+	rootIdent string
+}
+
+// vmPool reuses VMs across evaluations.
+var vmPool = sync.Pool{New: func() any { return new(vm.VM) }}
+
+// run evaluates the selector against env.
+func (c *compiledSelector) run(env *Env) (any, error) {
+	m := vmPool.Get().(*vm.VM)
+	out, err := m.Run(c.program, env)
+	vmPool.Put(m)
+	return out, err
+}
+
+// identVisitor collects identifier names from an expr AST.
+type identVisitor struct{ names map[string]bool }
+
+func (v *identVisitor) Visit(node *ast.Node) {
+	if id, ok := (*node).(*ast.IdentifierNode); ok {
+		v.names[id.Value] = true
+	}
+}
+
+// rootIdentOf returns the Env field an expression consists of, or "".
+func rootIdentOf(n ast.Node) string {
+	switch v := n.(type) {
+	case *ast.IdentifierNode:
+		return v.Value
+	case *ast.MemberNode:
+		return rootIdentOf(v.Node)
+	}
+	return ""
+}
+
+// compileSelector compiles exprStr. With a context it also checks that every
+// Env field the expression reads is available there; ctx "" skips that check.
+func compileSelector(name, exprStr, ctx, unknown string) (*compiledSelector, error) {
+	if strings.TrimSpace(exprStr) == "" {
+		return nil, errors.New("empty expression")
+	}
+	opts := append([]expr.Option{expr.Env(Env{})}, exprFunctions...)
+	prog, err := expr.Compile(exprStr, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("bad expression %q: %w", exprStr, err)
+	}
+	node := prog.Node()
+	v := &identVisitor{names: map[string]bool{}}
+	ast.Walk(&node, v)
 	fields := map[string]bool{}
-	// Look for common patterns like "Provider", "Status", etc.
-	// We'll use a simple regex-like approach
-	identifiers := strings.FieldsFunc(exprStr, func(r rune) bool {
-		return r == ' ' || r == '(' || r == ')' || r == '{' || r == '}' || r == ',' || r == '=' || r == '<' || r == '>' || r == '!' || r == '+' || r == '-' || r == '*' || r == '/' || r == '%' || r == '&' || r == '|' || r == '^' || r == '~' || r == '.'
-	})
-	for _, id := range identifiers {
-		id = strings.TrimSpace(id)
-		if id != "" && !isKeyword(id) {
-			fields[id] = true
+	for n := range v.names {
+		if isEnvField(n) {
+			fields[n] = true
 		}
 	}
-	return fields
+	if ctx != "" {
+		valid := map[string]bool{}
+		for _, f := range contextFields(ctx) {
+			valid[f] = true
+		}
+		var bad []string
+		for f := range fields {
+			if !valid[f] {
+				bad = append(bad, f)
+			}
+		}
+		if len(bad) > 0 {
+			sort.Strings(bad)
+			avail := append([]string(nil), contextFields(ctx)...)
+			sort.Strings(avail)
+			return nil, fmt.Errorf("expression %q reads %s, not available in the %s context (available: %s)",
+				exprStr, strings.Join(bad, ", "), ctx, strings.Join(avail, ", "))
+		}
+	}
+	if unknown == "" {
+		unknown = unknownKeep
+	}
+	return &compiledSelector{
+		name:      name,
+		exprStr:   exprStr,
+		context:   ctx,
+		unknown:   unknown,
+		program:   prog,
+		fields:    fields,
+		rootIdent: rootIdentOf(node),
+	}, nil
 }
 
-func isKeyword(s string) bool {
-	switch s {
-	case "if", "else", "true", "false", "and", "or", "not", "func", "return", "var", "let", "const",
-		"for", "while", "switch", "case", "default", "import", "package", "map", "struct",
-		"int", "float", "string", "bool", "any", "nil", "new", "make", "delete":
-		return true
+// isEnvField reports whether name is a field of Env in any context.
+func isEnvField(name string) bool {
+	return fieldType(name) != ""
+}
+
+// exprFunctions are the helper functions expressions may call.
+var exprFunctions = []expr.Option{
+	fnString("ProviderSpeedScore", ProviderSpeedScore),
+	fnFloat("TierScore", TierScore),
+	fnFloat("AdaptiveTierScore", AdaptiveTierScore),
+	fnInt("ContextTier", ContextTier),
+	expr.Function("HasCap", func(p ...any) (any, error) {
+		if len(p) != 2 {
+			return nil, fmt.Errorf("HasCap expects 2 arguments, got %d", len(p))
+		}
+		caps, _ := p[0].([]string)
+		cp, ok := p[1].(string)
+		if !ok {
+			return nil, fmt.Errorf("HasCap expects a string capability, got %T", p[1])
+		}
+		return HasCap(caps, cp), nil
+	}, func(cs []string, c string) bool { return false }),
+	expr.Function("HasExplicitCodeCap", func(p ...any) (any, error) {
+		if len(p) != 1 {
+			return nil, fmt.Errorf("HasExplicitCodeCap expects 1 argument, got %d", len(p))
+		}
+		caps, _ := p[0].([]string)
+		return HasExplicitCodeCap(caps), nil
+	}, func(cs []string) bool { return false }),
+}
+
+func fnString(name string, f func(string) float64) expr.Option {
+	return expr.Function(name, func(p ...any) (any, error) {
+		if len(p) != 1 {
+			return nil, fmt.Errorf("%s expects 1 argument, got %d", name, len(p))
+		}
+		s, ok := p[0].(string)
+		if !ok {
+			return nil, fmt.Errorf("%s expects a string, got %T", name, p[0])
+		}
+		return f(s), nil
+	}, func(s string) float64 { return 0 })
+}
+
+func fnFloat(name string, f func(float64) float64) expr.Option {
+	return expr.Function(name, func(p ...any) (any, error) {
+		if len(p) != 1 {
+			return nil, fmt.Errorf("%s expects 1 argument, got %d", name, len(p))
+		}
+		x, ok := toFloat(p[0])
+		if !ok {
+			return nil, fmt.Errorf("%s expects a number, got %T", name, p[0])
+		}
+		return f(x), nil
+	}, func(x float64) float64 { return 0 })
+}
+
+func fnInt(name string, f func(int) float64) expr.Option {
+	return expr.Function(name, func(p ...any) (any, error) {
+		if len(p) != 1 {
+			return nil, fmt.Errorf("%s expects 1 argument, got %d", name, len(p))
+		}
+		x, ok := toFloat(p[0])
+		if !ok {
+			return nil, fmt.Errorf("%s expects a number, got %T", name, p[0])
+		}
+		return f(int(x)), nil
+	}, func(x int) float64 { return 0 })
+}
+
+// toFloat converts any Go number to float64.
+func toFloat(v any) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case float32:
+		return float64(x), true
+	case int:
+		return float64(x), true
+	case int8:
+		return float64(x), true
+	case int16:
+		return float64(x), true
+	case int32:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case uint:
+		return float64(x), true
+	case uint8:
+		return float64(x), true
+	case uint16:
+		return float64(x), true
+	case uint32:
+		return float64(x), true
+	case uint64:
+		return float64(x), true
+	}
+	return 0, false
+}
+
+// verdict is one selector's decision about one subject.
+type verdict struct {
+	drop    bool
+	numeric bool
+	add     float64
+}
+
+// judge evaluates the selector for filtering/scoring: false drops, true
+// keeps, a number is added to the subject's score. Errors, nil and non-scalar
+// results follow the selector's unknown policy.
+func (c *compiledSelector) judge(env *Env) verdict {
+	out, err := c.run(env)
+	if err != nil || out == nil {
+		return c.unknownVerdict()
+	}
+	if b, ok := out.(bool); ok {
+		return verdict{drop: !b}
+	}
+	if f, ok := toFloat(out); ok && !math.IsNaN(f) {
+		return verdict{numeric: true, add: f}
+	}
+	return c.unknownVerdict()
+}
+
+func (c *compiledSelector) unknownVerdict() verdict {
+	return verdict{drop: c.unknown == unknownDrop}
+}
+
+// truth evaluates the selector as a yes/no question (stateset states).
+func (c *compiledSelector) truth(env *Env) bool {
+	out, err := c.run(env)
+	if err != nil || out == nil {
+		return false
+	}
+	if b, ok := out.(bool); ok {
+		return b
+	}
+	if f, ok := toFloat(out); ok {
+		return f != 0
 	}
 	return false
 }
 
-// Evaluate implements the expr.VM evaluation for a compiled selector.
-// It evaluates the expression against the given Env and returns the result.
-func (c *compiledSelector) Evaluate(env Env) selectorResult {
-	// Evaluate the expression.
-	// The program was compiled with expr.Env(Env{}), so expr.Run expects
-	// an Env struct (or *Env) at runtime, not a map. Passing a map would
-	// cause field access to fail because the compiled code accesses struct
-	// fields by offset, not by map key.
-	result, err := expr.Run(c.program, env)
-	if err != nil {
-		// Expression error - return drop
-		return selectorResult{drops: true}
+// label evaluates the selector as a label value.
+func (c *compiledSelector) label(env *Env) string {
+	out, err := c.run(env)
+	if err != nil || out == nil {
+		return "unknown"
 	}
-
-	// Convert result to selectorResult
-	var r selectorResult
-	switch v := result.(type) {
-	case float64:
-		r.value = v
-		r.isStr = false
-	case bool:
-		if v {
-			r.value = true
-		} else {
-			r.drops = true
-		}
-		r.isStr = false
+	switch x := out.(type) {
 	case string:
-		r.value = v
-		r.isStr = true
-	case nil:
-		// nil means false/drop
-		r.drops = true
-	default:
-		// Non-scalar: error where detectable, otherwise stringify
-		r.value = v
-		r.isStr = true
+		return x
+	case bool:
+		return strconv.FormatBool(x)
 	}
-	return r
+	if f, ok := toFloat(out); ok {
+		return strconv.FormatFloat(f, 'g', -1, 64)
+	}
+	return "unknown"
 }
 
-// compileSelector compiles a single selector expression for a given context.
-// It validates that all referenced fields are available in that context.
-func compileSelector(exprStr string, context string, envFields []string) (*compiledSelector, error) {
-	// Compile the expression with the expr language.
-	// expr.Env(Env{}) provides type checking against the Env struct fields.
-	// Custom functions are registered so built-in presets can use them.
-	program, err := expr.Compile(exprStr,
-		expr.Env(Env{}),
-		expr.Function("ProviderSpeedScore", func(params ...any) (any, error) {
-			if len(params) != 1 {
-				return nil, fmt.Errorf("ProviderSpeedScore expects 1 argument, got %d", len(params))
-			}
-			provider, ok := params[0].(string)
-			if !ok {
-				return nil, fmt.Errorf("ProviderSpeedScore expects a string argument, got %T", params[0])
-			}
-			return ProviderSpeedScore(provider), nil
-		}, func(s string) float64 { return 0 }),
-		expr.Function("TierScore", func(params ...any) (any, error) {
-			if len(params) != 1 {
-				return nil, fmt.Errorf("TierScore expects 1 argument, got %d", len(params))
-			}
-			paramsB, ok := params[0].(float64)
-			if !ok {
-				return nil, fmt.Errorf("TierScore expects a float64 argument, got %T", params[0])
-			}
-			return TierScore(paramsB), nil
-		}, func(f float64) float64 { return 0 }),
-		expr.Function("HasCap", func(params ...any) (any, error) {
-			if len(params) != 2 {
-				return nil, fmt.Errorf("HasCap expects 2 arguments, got %d", len(params))
-			}
-			caps, ok := params[0].([]string)
-			if !ok {
-				return nil, fmt.Errorf("HasCap expects []string as first argument, got %T", params[0])
-			}
-			cap, ok := params[1].(string)
-			if !ok {
-				return nil, fmt.Errorf("HasCap expects a string as second argument, got %T", params[1])
-			}
-			return HasCap(caps, cap), nil
-		}, func(cs []string, c string) bool { return false }),
-		expr.Function("AdaptiveTierScore", func(params ...any) (any, error) {
-			if len(params) != 1 {
-				return nil, fmt.Errorf("AdaptiveTierScore expects 1 argument, got %d", len(params))
-			}
-			paramsB, ok := params[0].(float64)
-			if !ok {
-				return nil, fmt.Errorf("AdaptiveTierScore expects a float64 argument, got %T", params[0])
-			}
-			return AdaptiveTierScore(paramsB), nil
-		}, func(f float64) float64 { return 0 }),
-		expr.Function("HasExplicitCodeCap", func(params ...any) (any, error) {
-			if len(params) != 1 {
-				return nil, fmt.Errorf("HasExplicitCodeCap expects 1 argument, got %d", len(params))
-			}
-			caps, ok := params[0].([]string)
-			if !ok {
-				return nil, fmt.Errorf("HasExplicitCodeCap expects []string argument, got %T", params[0])
-			}
-			return HasExplicitCodeCap(caps), nil
-		}, func(cs []string) bool { return false }),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("bad expression: %w", err)
-	}
-
-	// Extract field names used in the expression for context checking.
-	usedFields := extractFieldNames(exprStr)
-
-	return &compiledSelector{
-		program:    program,
-		context:    context,
-		unknown:    "keep",
-		name:       "",
-		exprStr:    exprStr,
-		fieldsUsed: usedFields,
-	}, nil
-}
-
-// compileAllSelectors compiles all selectors from the config block, agents, and metrics.
-// It checks context availability for each selector.
-func compileAllSelectors(cfg *Config) (*SelectorEngine, error) {
-	engine := &SelectorEngine{}
-
-	// 1. Compile the top-level selectors block.
-	if err := engine.compileSelectorsBlock(cfg.Selectors); err != nil {
-		return nil, err
-	}
-
-	// 2. Compile agent selectors.
-	for _, agent := range cfg.Agents {
-		for _, sel := range agent.Selectors {
-			// Compile each selector, checking context.
-			// Agent selectors use the "select" context.
-			_ = sel
-			// ...
+// evaluateBatch evaluates selectors in order against one subject. A false
+// (or a drop-policy failure) drops the subject and stops; numbers accumulate
+// into the score. numeric reports whether any selector returned a number.
+func evaluateBatch(env *Env, sels []*compiledSelector) (score float64, numeric, kept bool) {
+	for _, s := range sels {
+		v := s.judge(env)
+		if v.drop {
+			return 0, false, false
+		}
+		if v.numeric {
+			score += v.add
+			numeric = true
 		}
 	}
-
-	// 3. Compile metric selectors.
-	for _, metric := range cfg.Metrics {
-		for _, sel := range metric.Selectors {
-			// Metric selectors use the "record" or "scrape" context.
-			_ = sel
-			// ...
-		}
-	}
-
-	return engine, nil
+	return score, numeric, true
 }
 
-// ... rest of implementation
+// Rank ranks the free entries for req with the named agent (the default agent
+// when name is unknown). Lower score ranks first; ties keep catalog order.
+func (e *Engine) Rank(agentName string, req Request, entries []catalog.CatalogEntry) []RankedEntry {
+	return e.rank(e.st.Load().pick(agentName), req, entries)
+}
+
+func (e *Engine) rank(ag *agent, req Request, entries []catalog.CatalogEntry) []RankedEntry {
+	env := Env{
+		PromptTokens: req.EstimatedPromptTokens,
+		MaxTokens:    req.MaxTokens,
+		Stream:       req.Stream,
+		HasTools:     req.HasTools,
+		Model:        req.Model,
+	}
+	var rates, headroom map[string]float64
+	if ag.needSuccess {
+		rates = map[string]float64{}
+	}
+	if ag.needHeadroom {
+		headroom = map[string]float64{}
+	}
+
+	ranked := make([]RankedEntry, 0, len(entries))
+	for i := range entries {
+		ent := &entries[i]
+		if !ent.IsFree {
+			continue
+		}
+		p := ent.ParamScale()
+		size := p.Effective
+		if size == 0 {
+			size = p.Billions
+		}
+		env.Provider = ent.ProviderID
+		env.ModelID = ent.ModelID
+		env.Free = ent.IsFree
+		env.Tier = ent.TierType
+		env.Context = ent.ContextWindow
+		env.ParamsB = size
+		env.SizeClass = string(models.ClassifyTier(p))
+		env.Meta = ent.Metadata
+		if ag.needCaps {
+			caps := ent.Capabilities()
+			env.Caps = make([]string, len(caps))
+			for j, c := range caps {
+				env.Caps[j] = string(c)
+			}
+		}
+		if ag.needFamily {
+			env.Family = models.DetectFamily(ent.ModelID)
+		}
+		if ag.needTools {
+			env.ToolsSupported = toolsSupported(ent)
+		}
+		if ag.needSuccess {
+			r, ok := rates[ent.ProviderID]
+			if !ok {
+				r = e.opts.successRate(ent.ProviderID)
+				rates[ent.ProviderID] = r
+			}
+			env.SuccessRate = r
+		}
+		if ag.needHeadroom {
+			h, ok := headroom[ent.ProviderID]
+			if !ok {
+				h = e.opts.rateHeadroom(ent.ProviderID)
+				headroom[ent.ProviderID] = h
+			}
+			env.RateHeadroom = h
+		}
+
+		score, _, kept := evaluateBatch(&env, ag.sels)
+		if !kept {
+			continue
+		}
+		ranked = append(ranked, RankedEntry{Entry: ent, Score: score, ProviderID: ent.ProviderID, ModelID: ent.ModelID})
+	}
+	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].Score < ranked[j].Score })
+
+	if ag.parallel > 0 {
+		// The best model of each provider, best providers first, top N.
+		seen := map[string]bool{}
+		out := ranked[:0]
+		for _, r := range ranked {
+			if seen[r.ProviderID] {
+				continue
+			}
+			seen[r.ProviderID] = true
+			out = append(out, r)
+			if len(out) >= ag.parallel {
+				break
+			}
+		}
+		ranked = out
+	}
+	return ranked
+}
+
+// toolsSupported reports whether the catalog says the model can call tools.
+func toolsSupported(e *catalog.CatalogEntry) bool {
+	if params, ok := supportedParameters(e); ok {
+		for _, p := range params {
+			if p == "tools" {
+				return true
+			}
+		}
+		return false
+	}
+	b, _ := e.Metadata["tool_call"].(bool)
+	return b
+}
+
+// Strategy returns the named agent as a Strategy, falling back to the default
+// agent for unknown names. The agent is looked up on every Rank call, so a
+// Strategy held across a Reload follows the new configuration.
+func (e *Engine) Strategy(name string) Strategy {
+	return agentStrategy{e: e, name: name}
+}
+
+type agentStrategy struct {
+	e    *Engine
+	name string
+}
+
+func (s agentStrategy) Name() string { return s.name }
+
+func (s agentStrategy) Rank(req Request, entries []catalog.CatalogEntry) []RankedEntry {
+	return s.e.Rank(s.name, req, entries)
+}
+
+// sortedKeys returns the keys of any string-keyed map, sorted.
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}

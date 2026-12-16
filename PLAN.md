@@ -18,16 +18,16 @@ Replace `pkg/strategy` (13 strategies, Registry, filter chain) with a generic se
 
 ## Phase 3: Metrics
 - [x] 3.1 Metrics context (record/scrape) and output
-- [ ] 3.2 Hand-written OpenMetrics text writer (# HELP, # TYPE, # UNIT, # EOF), Accept header content negotiation
-- [ ] 3.3 In-memory only, atomic counters/per-metric mutex, no per-request allocation beyond label key
-- [ ] 3.4 Cardinality guard: reject free-text label selectors at compile time, cap distinct label combos (default 1000), drop + metrics_dropped_series_total
-- [ ] 3.5 Golden-output tests for text format, cardinality-guard tests
-- [ ] 3.6 /stats JSON endpoint with chart hints (line|bar|heatmap|band)
+- [x] 3.2 Hand-written OpenMetrics text writer (# HELP, # TYPE, # UNIT, # EOF), Accept header content negotiation
+- [x] 3.3 In-memory only, atomic counters/per-metric mutex, no per-request allocation beyond label key
+- [x] 3.4 Cardinality guard: reject free-text label selectors at compile time, cap distinct label combos (default 1000), drop + metrics_dropped_series_total
+- [x] 3.5 Golden-output tests for text format, cardinality-guard tests
+- [x] 3.6 /stats JSON endpoint with chart hints (line|bar|heatmap|band)
 
 ## Phase 4: Switch defaults, delete old code
-- [ ] 4.1 Wire selector engine into proxy server (replace strategy.Registry usage)
-- [ ] 4.2 Update config.yaml comments and README config docs
-- [ ] 4.3 Delete pkg/strategy, its tests, README references
+- [x] 4.1 Wire selector engine into proxy server (replace strategy.Registry usage)
+- [x] 4.2 Update config.yaml comments and README config docs
+- [x] 4.3 Delete pkg/strategy, its tests, README references
 - [ ] 4.4 go vet ./... and go test -race ./... pass
 
 ## Acceptance criteria

@@ -21,30 +21,30 @@ type Env struct {
 	Model        string
 
 	// Candidate context (select): fields from a catalog entry / model.
-	Provider     string
-	ModelID      string
-	Free         bool
-	Tier         string
-	Context      int
-	ParamsB      float64
-	SizeClass    string
-	Caps         []string
-	Family       string
-	SuccessRate  float64
-	RateHeadroom float64
+	Provider       string
+	ModelID        string
+	Free           bool
+	Tier           string
+	Context        int
+	ParamsB        float64
+	SizeClass      string
+	Caps           []string
+	Family         string
+	SuccessRate    float64
+	RateHeadroom   float64
 	ToolsSupported bool
-	Meta         map[string]any
+	Meta           map[string]any
 
 	// Record context (metrics): fields from a finished request outcome.
 	// Note: Provider and ModelID are shared with candidate context.
-	Agent        string
-	Status       int
-	ErrorKind    string
-	LatencyMs    int
-	TTFTMs       int
+	Agent            string
+	Status           int
+	ErrorKind        string
+	LatencyMs        int
+	TTFTMs           int
 	CompletionTokens int
-	Attempts     int
-	FallbackStep int
+	Attempts         int
+	FallbackStep     int
 
 	// Provider state context (scrape): fields from one provider at scrape time.
 	CooldownActive bool

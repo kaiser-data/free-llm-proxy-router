@@ -1,7 +1,9 @@
 package selector
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -11,9 +13,9 @@ import (
 // Short form: a plain expression string.
 // Long form: an object with expr, optional unknown, optional help.
 type SelectorEntry struct {
-	Expr   string `yaml:"expr"`
+	Expr    string `yaml:"expr"`
 	Unknown string `yaml:"unknown"`
-	Help   string `yaml:"help"`
+	Help    string `yaml:"help"`
 }
 
 // IsShortForm reports whether the entry was written as a plain string.
@@ -38,22 +40,17 @@ func (e *SelectorEntry) UnmarshalYAML(value *yaml.Node) error {
 		return nil
 	case yaml.MappingNode:
 		var long struct {
-			Expr   string `yaml:"expr"`
+			Expr    string `yaml:"expr"`
 			Unknown string `yaml:"unknown"`
-			Help   string `yaml:"help"`
+			Help    string `yaml:"help"`
 		}
 		if err := value.Decode(&long); err != nil {
 			return err
 		}
 		// Strict decoding: reject unknown keys in long-form entries.
 		known := map[string]bool{"expr": true, "unknown": true, "help": true}
-		for i := 0; i < len(value.Content); i += 2 {
-			n := value.Content[i]
-			if n.Kind == yaml.ScalarNode {
-				if !known[n.Value] {
-					return fmt.Errorf("selectors: unknown key %q in long-form entry", n.Value)
-				}
-			}
+		if err := rejectUnknownKeys(value, known, "selectors: long-form entry"); err != nil {
+			return err
 		}
 		e.Expr = long.Expr
 		e.Unknown = long.Unknown
@@ -78,10 +75,10 @@ type AgentConfig struct {
 
 // SelectorRef is either a string reference to a named selector or an inline selector.
 type SelectorRef struct {
-	Name     string `yaml:"name"`
-	Expr     string `yaml:"expr"`
-	Unknown  string `yaml:"unknown"`
-	inline   bool   // true if this was written as an inline {expr: ...} selector
+	Name    string `yaml:"name"`
+	Expr    string `yaml:"expr"`
+	Unknown string `yaml:"unknown"`
+	inline  bool   // true if this was written as an inline {expr: ...} selector
 }
 
 // IsInline reports whether this is an inline selector (has its own expr).
@@ -121,20 +118,18 @@ func (r *SelectorRef) UnmarshalYAML(value *yaml.Node) error {
 		}
 		// Strict decoding: reject unknown keys in inline selectors.
 		known := map[string]bool{"name": true, "expr": true, "unknown": true}
-		for _, n := range value.Content {
-			if n.Kind == yaml.ScalarNode {
-				if !known[n.Value] {
-					return fmt.Errorf("selectors: unknown key %q in inline selector", n.Value)
-				}
-			}
+		if err := rejectUnknownKeys(value, known, "selector"); err != nil {
+			return err
 		}
-		if inline.Expr == "" {
-			return fmt.Errorf("inline selector has no expr")
+		if inline.Expr == "" && inline.Name == "" {
+			return fmt.Errorf("line %d: selector needs a name (reference) or an expr (inline)", value.Line)
 		}
 		r.Name = inline.Name
 		r.Expr = inline.Expr
 		r.Unknown = inline.Unknown
-		r.inline = true
+		// A mapping with only name (and maybe unknown) references a block
+		// entry and overrides its unknown policy.
+		r.inline = inline.Expr != ""
 		return nil
 	default:
 		return fmt.Errorf("selector reference must be a string or a mapping, got %v", value.Kind)
@@ -153,10 +148,10 @@ const (
 
 // MetricConfig defines one metric.
 type MetricConfig struct {
-	Type   MetricType `yaml:"type"`
-	Help   string     `yaml:"help"`
-	Unit   string     `yaml:"unit"`
-	Chart  string     `yaml:"chart"` // line|bar|heatmap|band, not exported on /metrics
+	Type  MetricType `yaml:"type"`
+	Help  string     `yaml:"help"`
+	Unit  string     `yaml:"unit"`
+	Chart string     `yaml:"chart"` // line|bar|heatmap|band, not exported on /metrics
 	// Selectors for counter/histogram: the observed value.
 	// For gauge: the gauge value.
 	// For stateset: state selectors map state name -> selector ref.
@@ -180,12 +175,8 @@ func (m *MetricConfig) UnmarshalYAML(value *yaml.Node) error {
 		"type": true, "help": true, "unit": true, "chart": true,
 		"selectors": true, "labels": true, "buckets": true, "states": true,
 	}
-	for _, n := range value.Content {
-		if n.Kind == yaml.ScalarNode {
-			if !known[n.Value] {
-				return fmt.Errorf("metrics: unknown key %q", n.Value)
-			}
-		}
+	if err := rejectUnknownKeys(value, known, "metrics"); err != nil {
+		return err
 	}
 
 	type metricConfigAlias MetricConfig
@@ -207,12 +198,8 @@ func (a *AgentConfig) UnmarshalYAML(value *yaml.Node) error {
 	known := map[string]bool{
 		"selectors": true, "parallel": true, "openrouter_native_fallback": true, "max_tokens_cap": true,
 	}
-	for _, n := range value.Content {
-		if n.Kind == yaml.ScalarNode {
-			if !known[n.Value] {
-				return fmt.Errorf("agents: unknown key %q", n.Value)
-			}
-		}
+	if err := rejectUnknownKeys(value, known, "agents"); err != nil {
+		return err
 	}
 
 	type agentConfigAlias AgentConfig
@@ -257,7 +244,7 @@ func (c *Config) Validate() error {
 	}
 
 	if len(errs) > 0 {
-		return fmt.Errorf(strings.Join(errs, "; "))
+		return errors.New(strings.Join(errs, "; "))
 	}
 	return nil
 }
@@ -268,44 +255,47 @@ func (c *Config) Validate() error {
 func BuiltinPresets() map[string]SelectorEntry {
 	return map[string]SelectorEntry{
 		// Economical: credit tier gets +100 penalty, then sort by param size (Effective, fallback to Billions)
-		"economical":  {Expr: `ParamsB + (Tier == "credit" ? 100.0 : 0)`},
+		"economical": {Expr: `ParamsB + (Tier == "credit" ? 100.0 : 0.0)`},
 		// Speed: provider speed score * 1000 + param size (Effective, fallback to Billions, fallback to 100)
-		"speed":       {Expr: `ProviderSpeedScore(Provider) * 1000 + (ParamsB > 0 ? ParamsB : 100)`},
+		"speed": {Expr: `ProviderSpeedScore(Provider) * 1000 + (ParamsB > 0 ? ParamsB : 100.0)`},
 		// Adaptive: reliability*3 + speed*0.5 + tierScore where tierScore matches old strategy
 		// Old tierScore: Balanced=1.0, Small=1.5, Performance=2.0, Tiny=2.5
-		"adaptive":    {Expr: `(1 - SuccessRate) * 3 + ProviderSpeedScore(Provider) * 0.5 + AdaptiveTierScore(ParamsB)`},
+		"adaptive": {Expr: `(1 - SuccessRate) * 3 + ProviderSpeedScore(Provider) * 0.5 + AdaptiveTierScore(ParamsB)`},
 		// Coding: 1.0 for explicit code cap, 1.5 for inferred code cap, else 2 + 1000/(ParamsB+1)
 		"coding":      {Expr: `HasCap(Caps, "code") ? (HasExplicitCodeCap(Caps) ? 1.0 : 1.5) : 2 + 1000/(ParamsB+1)`},
 		"performance": {Expr: `-ParamsB`},
-		"volume":      {Expr: `Provider == "gemini" ? 1.0 : Provider == "groq" ? 4.0 : 6 + ParamsB/1000`},
-		"balanced":    {Expr: `TierScore(ParamsB)`},
-		"small":       {Expr: `TierScore(ParamsB)`},
-		"tiny":        {Expr: `ParamsB < 3 ? ParamsB : ParamsB + 10`},
+		// Volume: Gemini flash-lite (highest RPD) first, other Gemini flash, any Gemini, Groq,
+		// OpenRouter, then everything else by size.
+		"volume":       {Expr: `Provider == "gemini" ? (ModelID contains "flash-lite" ? 1.0 : (ModelID contains "flash" ? 2.0 : 3.0)) : (Provider == "groq" ? 4.0 : (Provider == "openrouter" ? 5.0 : 6.0 + ParamsB/1000.0))`},
+		"balanced":     {Expr: `TierScore(ParamsB)`},
+		"small":        {Expr: `TierScore(ParamsB)`},
+		"tiny":         {Expr: `ParamsB < 3 ? ParamsB : ParamsB + 10`},
 		"long_context": {Expr: `ContextTier(Context)`},
-		"parallel":    {Expr: `ProviderSpeedScore(Provider) * 1000 + ParamsB`},
-		"reliable":    {Expr: `1 - SuccessRate`},
-		"similar":     {Expr: `5.0`},
+		"parallel":     {Expr: `ProviderSpeedScore(Provider) * 1000 + ParamsB`},
+		"reliable":     {Expr: `1 - SuccessRate`},
+		"similar":      {Expr: `5.0`},
 	}
 }
 
 // ProviderSpeedScore returns a relative speed score per provider (lower = faster).
 func ProviderSpeedScore(provider string) float64 {
-	scores := map[string]float64{
-		"cerebras":    1.0,
-		"groq":        2.0,
-		"gemini":      3.0,
-		"openrouter":  4.0,
-		"mistral":     5.0,
-		"together":    5.0,
-		"deepseek":    6.0,
-		"cohere":      6.0,
-		"nvidia-nim":  5.0,
-		"huggingface": 8.0,
-	}
-	if s, ok := scores[provider]; ok {
-		return s
+	if sc, ok := providerSpeedScores[provider]; ok {
+		return sc
 	}
 	return 7.0
+}
+
+var providerSpeedScores = map[string]float64{
+	"cerebras":    1.0,
+	"groq":        2.0,
+	"gemini":      3.0,
+	"openrouter":  4.0,
+	"mistral":     5.0,
+	"together":    5.0,
+	"deepseek":    6.0,
+	"cohere":      6.0,
+	"nvidia-nim":  5.0,
+	"huggingface": 8.0,
 }
 
 // TierScore returns a tier-based score (lower = better).
@@ -387,4 +377,40 @@ func HasCap(caps []string, cap string) bool {
 		}
 	}
 	return false
+}
+
+// rejectUnknownKeys fails when a mapping node has a key outside known. Only
+// keys are checked (even positions of Content), never the values.
+func rejectUnknownKeys(value *yaml.Node, known map[string]bool, where string) error {
+	for i := 0; i+1 < len(value.Content); i += 2 {
+		k := value.Content[i]
+		if k.Kind == yaml.ScalarNode && !known[k.Value] {
+			return fmt.Errorf("line %d: %s: unknown key %q", k.Line, where, k.Value)
+		}
+	}
+	return nil
+}
+
+// ParseConfig decodes the selectors:, agents: and metrics: sections of a
+// config file. Other top-level sections (proxy:, providers: ...) are ignored
+// here; the sections this package owns are decoded strictly.
+func ParseConfig(data []byte) (*Config, error) {
+	var cfg Config
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("selector config: %w", err)
+	}
+	return &cfg, nil
+}
+
+// LoadConfigFile reads the selector sections from a YAML config file. An empty
+// path yields an empty Config.
+func LoadConfigFile(path string) (*Config, error) {
+	if path == "" {
+		return &Config{}, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("selector config: %w", err)
+	}
+	return ParseConfig(data)
 }

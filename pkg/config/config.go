@@ -21,6 +21,11 @@ type Config struct {
 	Refresh   RefreshConfig    `mapstructure:"refresh"`
 	Fallback  FallbackConfig   `mapstructure:"fallback"`
 	Providers []ProviderConfig `mapstructure:"providers"`
+
+	// File is the config file that was read (empty when none was found). The
+	// selector engine reads its selectors:, agents: and metrics: sections
+	// from it. Not a config key.
+	File string `mapstructure:"-"`
 }
 
 // FilterConfig is one entry of proxy.filters:
@@ -29,7 +34,7 @@ type Config struct {
 //     margin: 1.2
 //
 // Every key besides name lands in Settings, including the shared
-// unknown: keep|drop. pkg/strategy validates them (BuildFilters).
+// unknown: keep|drop. pkg/selector validates them (BuildFilters).
 type FilterConfig struct {
 	Name     string         `mapstructure:"name"`
 	Settings map[string]any `mapstructure:",remain"`
@@ -205,6 +210,7 @@ func Load(path string) (*Config, error) {
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("unmarshalling config: %w", err)
 	}
+	cfg.File = v.ConfigFileUsed()
 
 	// PROXY_AUTH_TOKEN overrides proxy.auth_token, so the token can live in
 	// the environment or .env instead of a committable config file (docker

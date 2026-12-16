@@ -224,13 +224,62 @@ Put a strategy name in the `model` field, or set the default in `config.yaml`:
 | `speed` | fastest providers first (Cerebras, Groq) | chat, autocomplete |
 | `volume` | highest daily request limits | batch jobs |
 | `coding` | models with code capability | coding agents |
-| `long_context` | largest context window first (small prompts can rank quality-first, off by default) | long documents |
+| `long_context` | largest context window first | long documents |
 | `balanced` | 14–79B models | quality per token |
 | `small` / `tiny` | 3–13B / under 3B models | low latency |
 | `reliable` | highest measured success rate | unattended scripts |
 | `economical` | recharging free tiers before credit-based ones | saving credits |
-| `similar` | the same model family as a reference model | consistency |
+| `similar` | neutral ranking; write a selector with `Family` to prefer one family | consistency |
 | `parallel` | the fastest model of each of the `fan_out` fastest providers, tried in turn | spreading load across providers |
+
+### Selectors: write your own strategy
+
+Every strategy above is a built-in *selector preset*: an [expr](https://expr-lang.org) expression evaluated per candidate model. A `false` result drops the model, a number adds to its score (lower ranks first), and scores of several selectors add up. Define your own in `config.yaml` (top-level sections, next to `proxy:`):
+
+```yaml
+selectors:
+  big-context: Context >= 128000                # short form: just the expression
+  cheap-fast:
+    expr: ProviderSpeedScore(Provider) * 10 + ParamsB
+    unknown: drop        # keep (default) | drop: what to do when the expression cannot be evaluated
+    help: fastest small models
+
+agents:
+  default:                       # required; used for "auto" and unknown model names
+    selectors: [adaptive]
+  reader:                        # model: "reader"
+    selectors:
+      - big-context
+      - {expr: "(1 - SuccessRate) * 3"}          # inline selector
+    max_tokens_cap: 2048
+  spread:
+    selectors: [speed]
+    parallel: 3                  # best model of each of the 3 best providers
+```
+
+If `agents.default` is missing, it ranks with `proxy.strategy`. Fields you can read while ranking: `PromptTokens MaxTokens Stream HasTools Model Provider ModelID Free Tier Context ParamsB SizeClass Caps Family SuccessRate RateHeadroom ToolsSupported Meta`; helpers: `HasCap`, `ProviderSpeedScore`, `TierScore`, `ContextTier`. Errors (unknown field, bad expression, a field not valid in that context, unknown YAML key) stop startup and name the agent or selector; a bad config on hot reload is rejected and the old one keeps running.
+
+`proxy.similar` and `proxy.strategy_overrides.long_context` no longer have an effect (`max_tokens_cap` and `parallel.fan_out` still do).
+
+### Metrics
+
+`GET /metrics` serves metrics defined with the same selectors, as OpenMetrics text when the `Accept` header asks for `application/openmetrics-text`, otherwise as Prometheus text. `GET /stats` returns the same data as JSON with a chart hint (`line`, `bar`, `heatmap`, `band`) per metric. Everything is in memory and resets on restart. Without a `metrics:` section the proxy exports request counts, request duration, provider success ratio and provider cooldown state. To define your own:
+
+```yaml
+metrics:
+  slow_requests_total:
+    type: counter                 # counter | gauge | histogram | stateset
+    selectors: ["LatencyMs > 5000"]            # a false selector skips the request
+    labels: {agent: Agent, provider: Provider}
+  request_duration_seconds:
+    type: histogram
+    unit: seconds                 # the name must end with _seconds
+    selectors: ["LatencyMs / 1000.0"]
+    buckets: [0.5, 1, 5, 30]
+    chart: band
+```
+
+Counters and histograms see each finished request (`Agent Provider ModelID Status ErrorKind LatencyMs CompletionTokens Attempts FallbackStep ...`); gauges and statesets are evaluated per provider at scrape time (`Provider SuccessRate RateHeadroom CooldownActive`). Labels may not be free text or unbounded numbers (`Model`, `LatencyMs`, ...), and each metric keeps at most 1000 label combinations; further ones are dropped and counted in `metrics_dropped_series_total`.
 
 **Agent profiles** bundle a strategy or a pinned model with defaults, so each tool can ask for its own name. The bundled config defines `coding`, `summariser`, `reliable`, `long-context` and `precise`:
 
@@ -389,7 +438,7 @@ cmd/
   free-llm-bench/   strategy benchmark
 pkg/
   proxy/            HTTP handlers, fallback chain, SSE re-emission, cache
-  strategy/         the routing strategies
+  selector/         expr-based selector engine: agents, presets, filters, /metrics
   catalog/          catalog model, persistence, hot reload, git sync
   scan/             one scanner per provider API
   ratelimit/        rate-limit header parsing, cooldowns, daily usage

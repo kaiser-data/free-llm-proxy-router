@@ -49,16 +49,11 @@ proxy:
     tiny:          { max_tokens_cap: 128 }
     speed:         { max_tokens_cap: 512 }
     parallel:      { fan_out: 3 }
-    # long_context ranks largest context window first. The two knobs below
-    # opt small prompts into quality-first ranking: a request up to
-    # small_prompt_threshold input tokens is served by the best small/mid
-    # model, saving the 1M-context models for requests only they can hold.
-    # Off by default — with it on, a conversation can change models as it
-    # grows past the threshold.
-    # long_context:
-    #   small_prompt_quality_first: true
-    #   small_prompt_threshold: 4096   # input tokens
+    # long_context ranks largest context window first. Its old
+    # small_prompt_* knobs are gone; write a selector for that policy.
 
+  # Ignored since the selector engine: the "similar" preset ranks neutrally.
+  # Write a selector on Family instead (see the selectors: example at the end).
   similar:
     model_family: "llama-3.1-70b"
 
@@ -767,3 +762,35 @@ providers:
   # Not OpenAI-compatible (the router only speaks /chat/completions, so these need an
   # adapter first; listed for reference): Replicate (https://api.replicate.com/v1),
   # Coze (https://api.coze.com/v1), Cerebrium (https://api.cortex.cerebrium.ai/v4).
+
+# --- Selector engine (optional) ------------------------------------------------
+# Every strategy name above is a built-in selector preset (an expr expression
+# per model: false drops it, a number adds to its score, lowest ranks first).
+# Define your own, route to them with model: "<agent>", and define /metrics.
+# Without these sections the default agent uses proxy.strategy and /metrics
+# exports request counts, durations, provider success ratio and cooldown state.
+#
+# selectors:
+#   big-context: Context >= 128000
+#   cheap-fast:
+#     expr: ProviderSpeedScore(Provider) * 10 + ParamsB
+#     unknown: drop              # keep (default) | drop
+#
+# agents:
+#   default:
+#     selectors: [adaptive]
+#   reader:
+#     selectors: [big-context, cheap-fast]
+#     max_tokens_cap: 2048
+#
+# metrics:
+#   slow_requests_total:
+#     type: counter              # counter | gauge | histogram | stateset
+#     help: Requests slower than 5 s.
+#     selectors: ["LatencyMs > 5000"]
+#     labels: {agent: Agent, provider: Provider}
+#   request_duration_seconds:
+#     type: histogram
+#     unit: seconds
+#     selectors: ["LatencyMs / 1000.0"]
+#     buckets: [0.5, 1, 5, 30]

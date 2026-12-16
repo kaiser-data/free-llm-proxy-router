@@ -1,10 +1,6 @@
-// Package strategy implements the 13 model-selection strategies.
-package strategy
+package selector
 
-import (
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
-)
+import "github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 
 // Request holds the information needed to rank models.
 type Request struct {
@@ -33,12 +29,13 @@ type RankedEntry struct {
 	ModelID    string
 }
 
-// Strategy is the interface implemented by all 13 strategies.
+// Strategy ranks the candidate models for one request. An agent of the
+// selector engine is a Strategy; the proxy's fallback chain only sees this
+// interface.
 type Strategy interface {
-	// Name returns the strategy identifier used in config.
+	// Name returns the agent (or preset) name.
 	Name() string
-	// Rank returns an ordered list of model candidates for the given request.
-	// Input: free entries from the catalog + enriched metadata.
-	// Output: ordered RankedEntry slice (index 0 = most preferred).
-	Rank(req Request, entries []catalog.CatalogEntry, enriched *models.EnrichedCatalog) []RankedEntry
+	// Rank returns an ordered list of model candidates for the given request
+	// (index 0 = most preferred). The entries slice is read-only.
+	Rank(req Request, entries []catalog.CatalogEntry) []RankedEntry
 }

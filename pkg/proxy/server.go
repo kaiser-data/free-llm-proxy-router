@@ -20,14 +20,14 @@ import (
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/ratelimit"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/reliability"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/strategy"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/selector"
 )
 
 // Server is the OpenAI-compatible proxy server.
 type Server struct {
 	conf               atomic.Pointer[configState]
 	catalog            atomic.Pointer[catalogSnapshot]
-	strategyReg        *strategy.Registry
+	engine             *selector.Engine
 	rateLimiter        *ratelimit.GlobalTracker
 	geminiTracker      *ratelimit.GeminiTracker
 	reliabilityTracker *reliability.Tracker
@@ -43,7 +43,7 @@ type Server struct {
 // settings with another reload's filters.
 type configState struct {
 	cfg      *config.Config
-	filters  strategy.Filters
+	filters  selector.Filters
 	errorLog *errorLog // nil when proxy.error_log is empty
 }
 
@@ -95,13 +95,13 @@ func newUpstreamClient() *http.Client {
 func NewServer(
 	cfg *config.Config,
 	cat *catalog.Catalog,
-	stratReg *strategy.Registry,
+	engine *selector.Engine,
 	rateLimiter *ratelimit.GlobalTracker,
 	geminiTracker *ratelimit.GeminiTracker,
 	reliabilityTracker *reliability.Tracker,
 ) (*Server, error) {
 	s := &Server{
-		strategyReg:        stratReg,
+		engine:             engine,
 		rateLimiter:        rateLimiter,
 		geminiTracker:      geminiTracker,
 		reliabilityTracker: reliabilityTracker,
@@ -118,9 +118,21 @@ func NewServer(
 // UpdateConfig hot-reloads the configuration. A config whose filters do not
 // build is rejected and the current one stays in force.
 func (s *Server) UpdateConfig(cfg *config.Config) error {
-	filters, err := strategy.BuildFilters(cfg.Proxy.Filters)
+	filters, err := selector.BuildFilters(cfg.Proxy.Filters)
 	if err != nil {
 		return err
+	}
+	// Rebuild the agents and metrics from the config file. A selector that
+	// does not compile rejects the whole reload and the engine keeps serving
+	// the previous one.
+	if s.engine != nil {
+		scfg, err := selector.BuildConfig(cfg.File, cfg.Proxy.Strategy)
+		if err != nil {
+			return err
+		}
+		if err := s.engine.Reload(scfg); err != nil {
+			return err
+		}
 	}
 	// Keep the open error log across reloads unless its path changed.
 	prev := s.conf.Load()
@@ -211,6 +223,9 @@ func (s *Server) Start(ctx context.Context) error {
 	mux.HandleFunc("/v1/chat/completions", s.handleChatCompletions)
 	mux.HandleFunc("/v1/models", s.handleModels)
 	mux.HandleFunc("/v1/completions", s.handleCompletions)
+	// Metrics defined by the selector config (metrics:), and a JSON view of them.
+	mux.HandleFunc("/metrics", s.handleMetrics)
+	mux.HandleFunc("/stats", s.handleStats)
 	// Health check
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -368,7 +383,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		// sets stream or messages must change routing (SSE or buffered,
 		// token estimate, filters), not only the body sent upstream.
 		req.readFields()
-		// Redirect routing: specific model takes precedence over strategy.
+		// Redirect routing: specific model takes precedence over selector.
 		// A pinned model that has left the free catalog falls back to the
 		// profile's strategy rather than failing every request.
 		if profile.Model != "" && !catalogHasModel(snap.cat, profile.Model) {
@@ -382,7 +397,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			req.Model = profile.Strategy
 			raw["model"] = profile.Strategy
 		} else {
-			// No model/strategy in profile — use proxy default strategy.
+			// No model/strategy in profile — use proxy default selector.
 			req.Model = ""
 			raw["model"] = ""
 		}
@@ -402,8 +417,8 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	// Route: model field may be a strategy name, a specific model ID, or "auto"/"".
 	if req.Model != "" && req.Model != "auto" {
-		if _, errLookup := s.strategyReg.Get(req.Model); errLookup != nil {
-			// Not a known strategy — treat as a specific model ID.
+		if !s.engine.Has(req.Model) {
+			// Not an agent or preset name — treat as a specific model ID.
 			s.serveDirectModel(w, r, conf, snap, req, raw)
 			return
 		}
@@ -439,6 +454,7 @@ func (r *Request) readFields() {
 func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *configState, snap *catalogSnapshot, req Request, raw map[string]any) {
 	cfg := conf.cfg
 	cat := snap.cat
+	start := time.Now()
 	// Parse optional "provider/model" prefix.
 	// Pass 1 (full exact match) handles IDs like "meta-llama/llama-3.3-70b-instruct:free"
 	// where "/" is part of the model ID. Pass 2 handles "groq/llama-3.3-70b-versatile".
@@ -477,6 +493,8 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 		}
 		if res.outcome == outSuccess {
 			resp := res.resp
+			resp.Provider = e.ProviderID
+			s.recordRequest("direct", req, start, resp.StatusCode, "", resp)
 			if resp.stream != nil {
 				writeUpstreamStream(w, resp)
 				return
@@ -536,25 +554,36 @@ func matchEntry(e catalog.CatalogEntry, reqModel, targetProvider, targetModel st
 	return false
 }
 
-// executeStrategyChain selects the appropriate strategy and runs the provider fallback chain.
+// executeStrategyChain picks the agent for the request and runs the provider
+// fallback chain. The model field names an agent (or built-in preset); any
+// other value, "auto" included, is served by the default agent.
 func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, conf *configState, snap *catalogSnapshot, req Request, raw map[string]any) {
 	cfg := conf.cfg
-	stratName := cfg.Proxy.Strategy
-	if req.Model != "" && req.Model != "auto" {
-		if _, err := s.strategyReg.Get(req.Model); err == nil {
-			stratName = req.Model
-		}
+	start := time.Now()
+	agentName := "default"
+	if req.Model != "" && req.Model != "auto" && s.engine.Has(req.Model) {
+		agentName = req.Model
 	}
-
-	strat, err := s.strategyReg.Get(stratName)
-	if err != nil {
-		log.Printf("unknown strategy %q, falling back to adaptive", stratName)
-		strat, _ = s.strategyReg.Get("adaptive")
+	info := s.engine.Agent(agentName)
+	strat := s.engine.Strategy(agentName)
+	// max_tokens_cap: the agent's own, else the legacy
+	// proxy.strategy_overrides entry (the default agent is the strategy
+	// named by proxy.strategy).
+	capTokens := info.MaxTokensCap
+	if capTokens == 0 {
+		legacy := agentName
+		if legacy == "default" {
+			legacy = cfg.Proxy.Strategy
+		}
+		if ov, ok := cfg.Proxy.StrategyOverrides[legacy]; ok {
+			capTokens, _ = toInt(ov["max_tokens_cap"])
+		}
 	}
 
 	chain := &FallbackChain{
 		Cfg:                cfg,
 		Strategy:           strat,
+		MaxTokensCap:       capTokens,
 		Catalog:            snap.cat,
 		Free:               snap.free,
 		RateLimiter:        s.rateLimiter,
@@ -570,15 +599,17 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 	// Streaming requests go upstream as SSE; the chain still falls back on
 	// anything that fails before the first content chunk (see peekStream).
 	resp, err := chain.Execute(r.Context(), req)
-	if errors.Is(err, strategy.ErrNoCandidates) {
+	if errors.Is(err, selector.ErrNoCandidates) {
 		// No model can take this request (too long, needs tools): a retry
 		// would fail the same way, so this is the client's 400, not a 503.
 		log.Printf("fallback chain: %v", err)
+		s.recordRequest(info.Name, req, start, http.StatusBadRequest, "no_model_fits_request", nil)
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "no_model_fits_request", err.Error())
 		return
 	}
 	if err != nil {
 		log.Printf("fallback chain exhausted: %v", err)
+		s.recordRequest(info.Name, req, start, http.StatusServiceUnavailable, "all_providers_exhausted", nil)
 		// A retryable error, not a fake completion: SDKs retry 503s and honour
 		// Retry-After, whereas a 200 would be taken as a real answer.
 		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(s.rateLimiter.EarliestRecovery())))
@@ -588,6 +619,7 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 		return
 	}
 
+	s.recordRequest(info.Name, req, start, resp.StatusCode, "", resp)
 	if resp.stream != nil {
 		writeUpstreamStream(w, resp)
 		return
@@ -611,6 +643,104 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(resp.StatusCode)
 	w.Write(resp.Body)
+}
+
+// recordRequest feeds one finished request to the metrics defined in the
+// selector config. Fields no metric reads are not computed.
+func (s *Server) recordRequest(agent string, req Request, start time.Time, status int, errKind string, resp *Response) {
+	if s.engine == nil {
+		return
+	}
+	env := selector.Env{
+		Agent:     agent,
+		Model:     req.Model,
+		Stream:    req.Stream,
+		MaxTokens: req.MaxTokens,
+		HasTools:  hasTools(req.Raw),
+		Status:    status,
+		ErrorKind: errKind,
+		LatencyMs: int(time.Since(start).Milliseconds()),
+	}
+	if s.engine.RecordUses("PromptTokens") {
+		env.PromptTokens = estimateTokens(req.Messages)
+	}
+	if resp != nil {
+		env.Provider = resp.Provider
+		env.ModelID = resp.UsedModel
+		env.Attempts = resp.Attempts
+		env.FallbackStep = resp.FallbackStep
+		if s.engine.RecordUses("CompletionTokens") {
+			env.CompletionTokens = completionTokens(resp.Body)
+		}
+	}
+	s.engine.Record(&env)
+}
+
+// completionTokens reads usage.completion_tokens from a buffered answer; 0
+// when the body has none (streams, errors).
+func completionTokens(body []byte) int {
+	var v struct {
+		Usage struct {
+			CompletionTokens int `json:"completion_tokens"`
+		} `json:"usage"`
+	}
+	if len(body) == 0 || json.Unmarshal(body, &v) != nil {
+		return 0
+	}
+	return v.Usage.CompletionTokens
+}
+
+// scrapeEnvs lists the subjects of scrape-time metrics: one per enabled provider.
+func (s *Server) scrapeEnvs() []selector.Env {
+	cfg := s.config()
+	if cfg == nil {
+		return nil
+	}
+	ids := make([]string, 0, len(cfg.Providers))
+	for _, p := range cfg.Providers {
+		if p.Enabled {
+			ids = append(ids, p.ID)
+		}
+	}
+	return s.engine.ProviderEnvs(ids)
+}
+
+// handleMetrics serves the metrics defined by the selector config. The format
+// follows the Accept header: OpenMetrics text when asked for, otherwise the
+// Prometheus text format.
+func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	if s.engine == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "invalid_request_error", "method_not_allowed", "method not allowed")
+		return
+	}
+	om := selector.NegotiateOpenMetrics(r.Header.Get("Accept"))
+	if om {
+		w.Header().Set("Content-Type", selector.ContentTypeOpenMetrics)
+	} else {
+		w.Header().Set("Content-Type", selector.ContentTypePrometheus)
+	}
+	if err := s.engine.WriteMetrics(w, om, s.scrapeEnvs()); err != nil {
+		log.Printf("metrics: write: %v", err)
+	}
+}
+
+// handleStats serves the same metrics as JSON with a chart hint per metric
+// (line, bar, heatmap or band).
+func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
+	if s.engine == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "invalid_request_error", "method_not_allowed", "method not allowed")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(s.engine.Stats(s.scrapeEnvs()))
 }
 
 // upstreamOnlyHeaders describe the upstream connection or the upstream body as
@@ -662,8 +792,8 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	add("auto", "free-llm-proxy-router")
-	if s.strategyReg != nil {
-		names := s.strategyReg.Names()
+	if s.engine != nil {
+		names := s.engine.AgentNames()
 		sort.Strings(names)
 		for _, n := range names {
 			add(n, "free-llm-proxy-router")
