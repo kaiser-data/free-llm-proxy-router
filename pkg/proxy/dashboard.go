@@ -29,7 +29,6 @@ const dashboardHTML = `<!doctype html>
 <div id="status">loading…</div>
 <div id="charts"></div>
 <script>
-<script>
 const MAX_SAMPLES = 120;      // 10 minutes at one sample per 5 s
 const REFRESH_MS = 5000;
 const samples = [];           // [{t: Date, metrics: [...from /stats]}]
