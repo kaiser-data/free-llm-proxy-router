@@ -44,10 +44,10 @@ Small enough to live on a $10 board next to your agent, fast enough that you nev
 | | |
 |---|---|
 | **One 10 MB binary** | Static Go, no runtime, no database. Prebuilt for Linux (amd64, arm64, armv6, armv7, riscv64), macOS and Windows, as archives and `.deb`/`.rpm`/`.apk`. |
-| **About 12 MB of RAM when idle** | With the full bundled catalog of 1137 models loaded. Requests, provider answers and the cache are each capped at 16 MB, so it fits beside an agent on a 512 MB board. |
+| **About 12 MB of RAM when idle** | With the full bundled catalog of about 1,150 models loaded. Requests, provider answers and the cache are each capped at 16 MB, so it fits beside an agent on a 512 MB board. |
 | **0.5 ms to route a request** | On one Jetson Orin Nano core with a 3000-model catalog, 24× faster than v0.1.8 ([#42](https://github.com/kaiser-data/free-llm-proxy-router/pull/42)). |
 | **A 429 adds under a millisecond** | The next free model answers and your tool sees a normal `200` ([benchmark](#what-failover-costs-you)). |
-| **455 free models from 15 providers** | Found by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale. |
+| **437 free models from 15 providers** | Found by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale. |
 | **Official free tiers only** | The API keys providers hand out. No OAuth tricks, no reused consumer sessions, no credit card. |
 | **About 10.5k lines of Go** | Readable in an afternoon. 217 tests, all run under the race detector in CI. |
 
@@ -103,7 +103,7 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 Latest release: [**v0.1.18**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.18) (13 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
 
 - **Models that certainly can't serve a request are skipped, even with no filters configured.** A request with tools skips models known not to support tools, and a model whose known context window is smaller than the prompt is skipped. Models with no data are still tried, so these checks never empty the list on their own. Configuring `context-fit` or `tool-calling` replaces the matching check. Without configured filters and tools, the check costs about 1 µs per request on the 1,134-model catalog (Apple M2, 13 Dec 2026) ([#96](https://github.com/kaiser-data/free-llm-proxy-router/pull/96), from [#56](https://github.com/kaiser-data/free-llm-proxy-router/issues/56) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
-- **Tool support for most models, not just OpenRouter's.** `free-llm-scan update` now records whether each model can call tools (and whether it takes images) from [models.dev](https://models.dev), so the `tool-calling` filter can skip models known not to support tools instead of treating them as unknown. On the bundled catalog that is 765 of 1,159 models (661 with tools, 104 without; weekly refresh, 15 Dec 2026), up from the 13 OpenRouter lists. When models.dev providers disagree about a model, it stays unknown ([#95](https://github.com/kaiser-data/free-llm-proxy-router/pull/95), asked for in [#56](https://github.com/kaiser-data/free-llm-proxy-router/issues/56) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
+- **Tool support for most models, not just OpenRouter's.** `free-llm-scan update` now records whether each model can call tools (and whether it takes images) from [models.dev](https://models.dev), so the `tool-calling` filter can skip models known not to support tools instead of treating them as unknown. On the bundled catalog that is 770 of 1,150 models (664 with tools, 106 without; refresh of 17 Dec 2026), up from the 13 OpenRouter lists. When models.dev providers disagree about a model, it stays unknown ([#95](https://github.com/kaiser-data/free-llm-proxy-router/pull/95), asked for in [#56](https://github.com/kaiser-data/free-llm-proxy-router/issues/56) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
 - **Optional error log.** `proxy.error_log: <path>` writes every failed upstream call (provider, model, status, reason, error message) to a JSONL file, so you can see which models fail and why without reading the full log. Off by default ([#94](https://github.com/kaiser-data/free-llm-proxy-router/pull/94), asked for in [#54](https://github.com/kaiser-data/free-llm-proxy-router/issues/54) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
 
 In [v0.1.17](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.17) (12 Dec 2026):
@@ -264,7 +264,7 @@ Tool support comes from OpenRouter's own model list, or else from models.dev (fi
 
 ## Providers
 
-One key is enough to start, and every extra key adds capacity. The providers that are on by default serve **about 410 free models** (scan of 7 Dec 2026). [`FREE_MODELS.md`](FREE_MODELS.md), refreshed every Monday, has the current count: about 460 free-tier models in all, plus about 680 that run on a free monthly credit (Vercel AI Gateway, BazaarLink and others); those providers, and a few smaller free ones, ship disabled. **These providers are on by default and stay idle until their key is set:**
+One key is enough to start, and every extra key adds capacity. The providers that are on by default serve **about 390 free models** (scan of 17 Dec 2026). [`FREE_MODELS.md`](FREE_MODELS.md), refreshed every Monday, has the current count: about 440 free-tier models in all, plus about 710 that run on a free monthly credit (Vercel AI Gateway, BazaarLink and others); those providers, and a few smaller free ones, ship disabled. **These providers are on by default and stay idle until their key is set:**
 
 | Provider | Free models (scan of 7 Dec 2026) | Key env var | Get a key |
 |---|---:|---|---|
