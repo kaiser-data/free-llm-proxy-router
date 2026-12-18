@@ -1,8 +1,6 @@
 package strategy
 
 import (
-	"sort"
-
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/ratelimit"
@@ -23,7 +21,8 @@ func (s *StrategySmall) Rank(req Request, entries []catalog.CatalogEntry, enrich
 	cerebrasAlmostFull := s.isCerebrasAlmostFull()
 
 	ranked := make([]RankedEntry, 0, len(entries))
-	for i, e := range entries {
+	for i := range entries {
+		e := &entries[i]
 		if !e.IsFree {
 			continue
 		}
@@ -38,9 +37,7 @@ func (s *StrategySmall) Rank(req Request, entries []catalog.CatalogEntry, enrich
 			Score:      score,
 		})
 	}
-	sort.Slice(ranked, func(i, j int) bool {
-		return ranked[i].Score < ranked[j].Score
-	})
+	sortByScore(ranked)
 	return ranked
 }
 
@@ -56,7 +53,7 @@ func (s *StrategySmall) isCerebrasAlmostFull() bool {
 	return false // real check done in proxy/fallback.go via header inspection
 }
 
-func smallScore(e catalog.CatalogEntry, tier models.ModelTier, cerebrasAlmostFull bool) float64 {
+func smallScore(e *catalog.CatalogEntry, tier models.ModelTier, cerebrasAlmostFull bool) float64 {
 	// Cerebras pre-emption: if almost full, deprioritise cerebras and prefer groq
 	if cerebrasAlmostFull {
 		if e.ProviderID == "groq" && tier == models.TierSmall {

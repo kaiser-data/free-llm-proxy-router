@@ -1,7 +1,6 @@
 package strategy
 
 import (
-	"sort"
 	"strings"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
@@ -26,7 +25,8 @@ func (s *StrategyAdaptive) Name() string { return "adaptive" }
 func (s *StrategyAdaptive) Rank(req Request, entries []catalog.CatalogEntry, enriched *models.EnrichedCatalog) []RankedEntry {
 	ranked := make([]RankedEntry, 0, len(entries))
 	successRate := successRates(s.Tracker)
-	for i, e := range entries {
+	for i := range entries {
+		e := &entries[i]
 		if !e.IsFree {
 			continue
 		}
@@ -38,9 +38,7 @@ func (s *StrategyAdaptive) Rank(req Request, entries []catalog.CatalogEntry, enr
 			Score:      score,
 		})
 	}
-	sort.Slice(ranked, func(i, j int) bool {
-		return ranked[i].Score < ranked[j].Score
-	})
+	sortByScore(ranked)
 	return ranked
 }
 
@@ -64,7 +62,7 @@ func (s *StrategyAdaptive) OpenRouterModels(entries []catalog.CatalogEntry, enri
 	return out
 }
 
-func (s *StrategyAdaptive) adaptiveScore(e catalog.CatalogEntry, successRate float64, enriched *models.EnrichedCatalog) float64 {
+func (s *StrategyAdaptive) adaptiveScore(e *catalog.CatalogEntry, successRate float64, enriched *models.EnrichedCatalog) float64 {
 	// Reliability component (0.0 - 1.0, inverted: 0 = perfect)
 	reliability := 1.0 - successRate
 

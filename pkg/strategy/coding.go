@@ -1,8 +1,6 @@
 package strategy
 
 import (
-	"sort"
-
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
 )
@@ -14,7 +12,8 @@ func (s *StrategyCoding) Name() string { return "coding" }
 
 func (s *StrategyCoding) Rank(req Request, entries []catalog.CatalogEntry, enriched *models.EnrichedCatalog) []RankedEntry {
 	ranked := make([]RankedEntry, 0, len(entries))
-	for i, e := range entries {
+	for i := range entries {
+		e := &entries[i]
 		if !e.IsFree {
 			continue
 		}
@@ -26,13 +25,11 @@ func (s *StrategyCoding) Rank(req Request, entries []catalog.CatalogEntry, enric
 			Score:      score,
 		})
 	}
-	sort.Slice(ranked, func(i, j int) bool {
-		return ranked[i].Score < ranked[j].Score
-	})
+	sortByScore(ranked)
 	return ranked
 }
 
-func codingScore(e catalog.CatalogEntry, enriched *models.EnrichedCatalog) float64 {
+func codingScore(e *catalog.CatalogEntry, enriched *models.EnrichedCatalog) float64 {
 	// Check enriched capabilities first
 	if enriched != nil {
 		for _, em := range enriched.Models {

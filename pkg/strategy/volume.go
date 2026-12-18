@@ -1,7 +1,6 @@
 package strategy
 
 import (
-	"sort"
 	"strings"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
@@ -29,7 +28,8 @@ func (s *StrategyVolume) Rank(req Request, entries []catalog.CatalogEntry, enric
 	}
 
 	ranked := make([]RankedEntry, 0, len(entries))
-	for i, e := range entries {
+	for i := range entries {
+		e := &entries[i]
 		if !e.IsFree {
 			continue
 		}
@@ -41,15 +41,13 @@ func (s *StrategyVolume) Rank(req Request, entries []catalog.CatalogEntry, enric
 			Score:      score,
 		})
 	}
-	sort.Slice(ranked, func(i, j int) bool {
-		return ranked[i].Score < ranked[j].Score
-	})
+	sortByScore(ranked)
 	return ranked
 }
 
 // volumeScore assigns a priority for a volume-maximising strategy.
 // Lower score = higher priority.
-func volumeScore(e catalog.CatalogEntry, geminiPreferred string) float64 {
+func volumeScore(e *catalog.CatalogEntry, geminiPreferred string) float64 {
 	lower := strings.ToLower(e.ModelID)
 	provLower := strings.ToLower(e.ProviderID)
 

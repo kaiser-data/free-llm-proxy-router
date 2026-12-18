@@ -483,11 +483,20 @@ func TestIsLiteVariant(t *testing.T) {
 		"elite":                 false,
 		"flashlite":             false,
 		"gemini-3.5-flash":      false,
+		"Gemini-Flash-LITE":     true,
+		"SatelLITE":             false,
+		"FlashLite":             false,
+		"LITE-Preview":          true,
 	}
 	for id, want := range cases {
 		if got := isLiteVariant(id); got != want {
 			t.Errorf("isLiteVariant(%q) = %v, want %v", id, got, want)
 		}
+	}
+	// Runs per catalog entry on every long_context request: mixed-case IDs
+	// must not allocate a lowered copy.
+	if n := testing.AllocsPerRun(100, func() { isLiteVariant("Qwen/Qwen3-Flash-Lite-Instruct") }); n != 0 {
+		t.Errorf("isLiteVariant allocates %v times per call, want 0", n)
 	}
 }
 
