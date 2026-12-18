@@ -1,8 +1,6 @@
 package strategy
 
 import (
-	"sort"
-
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
 )
@@ -14,7 +12,8 @@ func (s *StrategyPerformance) Name() string { return "performance" }
 
 func (s *StrategyPerformance) Rank(req Request, entries []catalog.CatalogEntry, enriched *models.EnrichedCatalog) []RankedEntry {
 	ranked := make([]RankedEntry, 0, len(entries))
-	for i, e := range entries {
+	for i := range entries {
+		e := &entries[i]
 		if !e.IsFree {
 			continue
 		}
@@ -31,8 +30,6 @@ func (s *StrategyPerformance) Rank(req Request, entries []catalog.CatalogEntry, 
 			Score: -effective,
 		})
 	}
-	sort.Slice(ranked, func(i, j int) bool {
-		return ranked[i].Score < ranked[j].Score
-	})
+	sortByScore(ranked)
 	return ranked
 }

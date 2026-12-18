@@ -1,7 +1,6 @@
 package strategy
 
 import (
-	"sort"
 	"strings"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
@@ -19,7 +18,8 @@ func (s *StrategySimilar) Name() string { return "similar" }
 
 func (s *StrategySimilar) Rank(req Request, entries []catalog.CatalogEntry, enriched *models.EnrichedCatalog) []RankedEntry {
 	ranked := make([]RankedEntry, 0, len(entries))
-	for i, e := range entries {
+	for i := range entries {
+		e := &entries[i]
 		if !e.IsFree {
 			continue
 		}
@@ -31,13 +31,11 @@ func (s *StrategySimilar) Rank(req Request, entries []catalog.CatalogEntry, enri
 			Score:      score,
 		})
 	}
-	sort.Slice(ranked, func(i, j int) bool {
-		return ranked[i].Score < ranked[j].Score
-	})
+	sortByScore(ranked)
 	return ranked
 }
 
-func similarScore(e catalog.CatalogEntry, targetFamily string, enriched *models.EnrichedCatalog) float64 {
+func similarScore(e *catalog.CatalogEntry, targetFamily string, enriched *models.EnrichedCatalog) float64 {
 	if targetFamily == "" {
 		return 5.0 // no target — neutral rank
 	}

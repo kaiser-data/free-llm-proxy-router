@@ -1,9 +1,7 @@
 package strategy
 
 import (
-	"cmp"
-	"slices"
-	"strings"
+	"sort"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
@@ -74,19 +72,27 @@ func (s *StrategyLongContext) Rank(req Request, entries []catalog.CatalogEntry, 
 	// Fully deterministic: context tiers commonly tie (several 1M-context
 	// Gemini models at once), and with an unstable sort which model actually
 	// served a request was luck of the draw. Equal scores fall back to a
-	// provider/model order. The comparator defines a total order, so
-	// slices.SortFunc (no reflection-based swaps) is enough — the stable
-	// sort cost two-thirds of the ranking time on the real catalog.
-	slices.SortFunc(ranked, func(a, b RankedEntry) int {
-		if c := cmp.Compare(a.Score, b.Score); c != 0 {
-			return c
-		}
-		if c := strings.Compare(a.ProviderID, b.ProviderID); c != 0 {
-			return c
-		}
-		return strings.Compare(a.ModelID, b.ModelID)
-	})
+	// provider/model order. That is a total order, so an unstable sort is
+	// enough (the stable sort cost two-thirds of the ranking time on the
+	// real catalog); sort.Sort compares by index instead of copying entries.
+	sort.Sort(byScoreThenID(ranked))
 	return ranked
+}
+
+// byScoreThenID orders by score, then provider and model ID: a total order,
+// so the result does not depend on the sort algorithm.
+type byScoreThenID []RankedEntry
+
+func (r byScoreThenID) Len() int      { return len(r) }
+func (r byScoreThenID) Swap(i, j int) { r[i], r[j] = r[j], r[i] }
+func (r byScoreThenID) Less(i, j int) bool {
+	if r[i].Score != r[j].Score {
+		return r[i].Score < r[j].Score
+	}
+	if r[i].ProviderID != r[j].ProviderID {
+		return r[i].ProviderID < r[j].ProviderID
+	}
+	return r[i].ModelID < r[j].ModelID
 }
 
 func longContextScore(e *catalog.CatalogEntry, enriched *models.EnrichedCatalog, need int, small bool) float64 {
@@ -225,15 +231,17 @@ func smallPromptQuality(e *catalog.CatalogEntry) float64 {
 // substring of another word ("satellite", "elite"). Byte scanning, so the
 // per-entry ranking cost stays allocation-free.
 func isLiteVariant(modelID string) bool {
-	lower := strings.ToLower(modelID)
-	for i := 0; i+4 <= len(lower); i++ {
-		if lower[i:i+4] != "lite" {
+	for i := 0; i+4 <= len(modelID); i++ {
+		// ASCII case-insensitive "lite": OR-ing 0x20 lowercases a letter,
+		// and only 'L'/'l' (and so on) map to each target byte.
+		if modelID[i]|0x20 != 'l' || modelID[i+1]|0x20 != 'i' ||
+			modelID[i+2]|0x20 != 't' || modelID[i+3]|0x20 != 'e' {
 			continue
 		}
-		if i > 0 && isIDByte(lower[i-1]) {
+		if i > 0 && isIDByte(modelID[i-1]) {
 			continue // part of a larger word ("satellite", "elite")
 		}
-		if i+4 < len(lower) && isIDByte(lower[i+4]) {
+		if i+4 < len(modelID) && isIDByte(modelID[i+4]) {
 			continue // part of a larger word ("litefoo")
 		}
 		return true
@@ -241,8 +249,8 @@ func isLiteVariant(modelID string) bool {
 	return false
 }
 
-// isIDByte reports whether b is an alphanumeric character — the characters a
+// isIDByte reports whether b is an ASCII letter or digit — the characters a
 // model ID segment is made of.
 func isIDByte(b byte) bool {
-	return b >= 'a' && b <= 'z' || b >= '0' && b <= '9'
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
 }
