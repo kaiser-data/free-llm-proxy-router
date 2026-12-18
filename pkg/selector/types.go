@@ -1,6 +1,11 @@
 package selector
 
-import "github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
+import (
+	"sort"
+
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
+)
 
 // Request holds the information needed to rank models.
 type Request struct {
@@ -29,9 +34,19 @@ type RankedEntry struct {
 	ModelID    string
 }
 
-// Strategy ranks the candidate models for one request. An agent of the
-// selector engine is a Strategy; the proxy's fallback chain only sees this
-// interface.
+// byScore orders ranked entries best first (lowest score). sort.Sort runs
+// the same pdqsort as sort.Slice, so ties land where they always did, but
+// with no reflection-based swapper and no entry copies per comparison
+// (slices.SortFunc passes both entries by value, slower on ARM).
+type byScore []RankedEntry
+
+func (r byScore) Len() int           { return len(r) }
+func (r byScore) Less(i, j int) bool { return r[i].Score < r[j].Score }
+func (r byScore) Swap(i, j int)      { r[i], r[j] = r[j], r[i] }
+
+func sortByScore(ranked []RankedEntry) { sort.Sort(byScore(ranked)) }
+
+// Strategy is the interface implemented by all 13 strategies.
 type Strategy interface {
 	// Name returns the agent (or preset) name.
 	Name() string
