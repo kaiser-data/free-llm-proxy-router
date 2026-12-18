@@ -4,7 +4,7 @@ import (
 	"sort"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
+	// "github.com/kaiser-data/free-llm-proxy-router/pkg/models"
 )
 
 // Request holds the information needed to rank models.
