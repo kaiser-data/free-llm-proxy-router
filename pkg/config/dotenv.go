@@ -45,6 +45,12 @@ func loadDotenv(paths ...string) {
 			if !ok {
 				continue
 			}
+			// An empty value (a blank "GROQ_API_KEY=" line copied from
+			// .env.example) must not claim the key: it would shadow the real
+			// key in a later file and silently disable that provider.
+			if v == "" {
+				continue
+			}
 			if _, exists := merged[k]; !exists {
 				merged[k] = v // first file wins
 			}
