@@ -100,7 +100,13 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 ## What's new
 
-Latest release: [**v0.1.18**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.18) (13 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+Latest release: [**v0.1.19**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.19) (18 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+
+- **An empty key in one `.env` file no longer switches a provider off.** An empty `GROQ_API_KEY=` line, for example one copied from `.env.example`, used to hide the real key in a later env file. Empty values are now skipped ([#104](https://github.com/kaiser-data/free-llm-proxy-router/pull/104), fix by [@BenediktChlopik](https://github.com/BenediktChlopik)).
+- **Bundled model list from the first refresh scanned with API keys** (17 Dec 2026): 437 free models across 15 providers plus 713 on a free monthly credit. Models that Groq and Mistral no longer serve for free are gone, so the proxy stops trying them.
+- Building from source now needs Go 1.25 or newer. Release binaries, packages and images are unaffected.
+
+In [v0.1.18](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.18) (13 Dec 2026):
 
 - **Models that certainly can't serve a request are skipped, even with no filters configured.** A request with tools skips models known not to support tools, and a model whose known context window is smaller than the prompt is skipped. Models with no data are still tried, so these checks never empty the list on their own. Configuring `context-fit` or `tool-calling` replaces the matching check. Without configured filters and tools, the check costs about 1 µs per request on the 1,134-model catalog (Apple M2, 13 Dec 2026) ([#96](https://github.com/kaiser-data/free-llm-proxy-router/pull/96), from [#56](https://github.com/kaiser-data/free-llm-proxy-router/issues/56) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
 - **Tool support for most models, not just OpenRouter's.** `free-llm-scan update` now records whether each model can call tools (and whether it takes images) from [models.dev](https://models.dev), so the `tool-calling` filter can skip models known not to support tools instead of treating them as unknown. On the bundled catalog that is 770 of 1,150 models (664 with tools, 106 without; refresh of 17 Dec 2026), up from the 13 OpenRouter lists. When models.dev providers disagree about a model, it stays unknown ([#95](https://github.com/kaiser-data/free-llm-proxy-router/pull/95), asked for in [#56](https://github.com/kaiser-data/free-llm-proxy-router/issues/56) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
@@ -290,7 +296,7 @@ Several keys per provider are pooled automatically: add `GROQ_API_KEY_2`, `GROQ_
 | **Debian, Fedora, Alpine** | `.deb`, `.rpm` and `.apk` on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases/latest) |
 | **Archive** (Linux, macOS, Windows) | `.tar.gz` / `.zip` on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases/latest); keep `configs/` next to the binaries |
 | **From source** | `git clone … && make build` (binaries land in `bin/`) |
-| **Go** | `go install github.com/kaiser-data/free-llm-proxy-router/cmd/free-llm-proxy@latest` (binary only, so pass `-c config.yaml`) |
+| **Go** | `go install github.com/kaiser-data/free-llm-proxy-router/cmd/free-llm-proxy@latest` (Go 1.25+; binary only, so pass `-c config.yaml`) |
 
 Every package ships three binaries plus `configs/` (the provider definitions and the free-model catalog):
 
