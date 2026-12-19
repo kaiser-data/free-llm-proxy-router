@@ -31,7 +31,7 @@ Discovered automatically by scanning each provider's model API. Use any of them 
 
 ## unorouter
 
-<details><summary>102 models</summary>
+<details><summary>106 models</summary>
 
 | Model | Context |
 |---|---:|
@@ -48,6 +48,7 @@ Discovered automatically by scanning each provider's model API. Use any of them 
 | `deliberate:free` | – |
 | `dreamshaper:free` | – |
 | `flat-2d-animerge:free` | – |
+| `flint-v1.1:free` | 256k |
 | `fustercluck:free` | – |
 | `gemini-3-flash:free` | 1M |
 | `gemini-3.1-flash-lite:free` | 1M |
@@ -413,7 +414,7 @@ Discovered automatically by scanning each provider's model API. Use any of them 
 
 ## nvidia-nim
 
-<details><summary>24 models</summary>
+<details><summary>25 models</summary>
 
 | Model | Context |
 |---|---:|
@@ -1068,7 +1069,7 @@ Discovered automatically by scanning each provider's model API. Use any of them 
 | Model | Context |
 |---|---:|
 | `ampersand-v0.1` | 1M |
-| `auto` | – |
+| `auto` | 32k |
 | `auto:free` | – |
 | `beam` | 1M |
 | `beam-contributor` | 1M |
@@ -1237,7 +1238,7 @@ Discovered automatically by scanning each provider's model API. Use any of them 
 
 | Model | Context |
 |---|---:|
-| `Auto` | – |
+| `Auto` | 32k |
 | `anthropic/claude-fable-5-1` | 1M |
 | `anthropic/claude-fable-5-2` | 1M |
 | `anthropic/claude-haiku-5-5` | 1M |

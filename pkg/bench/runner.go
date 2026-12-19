@@ -13,7 +13,7 @@ import (
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/strategy"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/selector"
 )
 
 // BenchPrompt is a single benchmark prompt.
@@ -34,7 +34,7 @@ var DefaultPrompts = []BenchPrompt{
 type Runner struct {
 	Cfg        *config.Config
 	Catalog    *catalog.Catalog
-	Strategies []strategy.Strategy
+	Strategies []selector.Strategy
 	Prompts    []BenchPrompt
 	Client     *http.Client
 }
@@ -51,11 +51,11 @@ func (r *Runner) Run(ctx context.Context) ([]BenchMetrics, error) {
 	for _, strat := range r.Strategies {
 		log.Printf("bench: running strategy %s", strat.Name())
 
-		stratReq := strategy.Request{
+		stratReq := selector.Request{
 			Messages:  []map[string]any{{"role": "user", "content": "benchmark"}},
 			MaxTokens: 256,
 		}
-		ranked := strat.Rank(stratReq, entries, nil)
+		ranked := strat.Rank(stratReq, entries)
 		if len(ranked) == 0 {
 			log.Printf("bench: no models for strategy %s", strat.Name())
 			continue

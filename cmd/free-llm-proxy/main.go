@@ -20,7 +20,7 @@ import (
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/ratelimit"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/reliability"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/scan"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/strategy"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/selector"
 )
 
 var (
@@ -134,39 +134,29 @@ func runProxy(cmd *cobra.Command, args []string) error {
 		log.Printf("reliability.json not found (starting fresh): %v", err)
 	}
 
-	// Set up strategy registry
-	similarFamily := ""
-	if cfg.Proxy.Similar != nil {
-		similarFamily = cfg.Proxy.Similar["model_family"]
-	}
-	geminiPreferred := ""
-	for _, p := range cfg.Providers {
-		if p.ID == "gemini" {
-			geminiPreferred = p.PreferredVolumeModel
-		}
-	}
+	// Selector engine: agents and metrics from the config file's selectors:,
+	// agents: and metrics: sections, plus the built-in presets.
 	fanOut := 3
-	var longContextOpts strategy.LongContextOptions
-	if cfg.Proxy.StrategyOverrides != nil {
-		if pOv, ok := cfg.Proxy.StrategyOverrides["parallel"]; ok {
-			if fo, ok := pOv["fan_out"].(int); ok {
-				fanOut = fo
-			}
-		}
-		if lcOv, ok := cfg.Proxy.StrategyOverrides["long_context"]; ok {
-			if qf, ok := lcOv["small_prompt_quality_first"].(bool); ok {
-				longContextOpts.SmallPromptQualityFirst = qf
-			}
-			if th, ok := lcOv["small_prompt_threshold"].(int); ok {
-				longContextOpts.SmallPromptThreshold = th
-			}
+	if pOv, ok := cfg.Proxy.StrategyOverrides["parallel"]; ok {
+		if fo, ok := pOv["fan_out"].(int); ok && fo > 0 {
+			fanOut = fo
 		}
 	}
-
-	stratReg := strategy.NewRegistry(reliabilityTracker, rateLimiter, similarFamily, geminiPreferred, fanOut, 5, longContextOpts)
+	scfg, err := selector.BuildConfig(cfg.File, cfg.Proxy.Strategy)
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	engine, err := selector.Compile(scfg,
+		selector.WithSuccessRate(reliabilityTracker.SuccessRate),
+		selector.WithCooldown(rateLimiter.IsOnCooldown),
+		selector.WithParallelFanOut(fanOut),
+	)
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
 
 	// Create server
-	srv, err := proxy.NewServer(cfg, cat, stratReg, rateLimiter, geminiTracker, reliabilityTracker)
+	srv, err := proxy.NewServer(cfg, cat, engine, rateLimiter, geminiTracker, reliabilityTracker)
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}

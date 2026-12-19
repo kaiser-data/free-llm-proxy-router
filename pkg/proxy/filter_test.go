@@ -12,10 +12,9 @@ import (
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/ratelimit"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/reliability"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/strategy"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/selector"
 )
 
 // passStrategy ranks exactly the candidates it is given, in order, so a test
@@ -23,10 +22,10 @@ import (
 type passStrategy struct{}
 
 func (passStrategy) Name() string { return "pass" }
-func (passStrategy) Rank(_ strategy.Request, es []catalog.CatalogEntry, _ *models.EnrichedCatalog) []strategy.RankedEntry {
-	out := make([]strategy.RankedEntry, len(es))
+func (passStrategy) Rank(_ selector.Request, es []catalog.CatalogEntry) []selector.RankedEntry {
+	out := make([]selector.RankedEntry, len(es))
 	for i, e := range es {
-		out[i] = strategy.RankedEntry{ProviderID: e.ProviderID, ModelID: e.ModelID}
+		out[i] = selector.RankedEntry{ProviderID: e.ProviderID, ModelID: e.ModelID}
 	}
 	return out
 }
@@ -64,7 +63,7 @@ func (r *recorder) models() []string {
 
 func filterChain(t *testing.T, entries []catalog.CatalogEntry, providers []config.ProviderConfig, filters ...config.FilterConfig) *FallbackChain {
 	t.Helper()
-	fs, err := strategy.BuildFilters(filters)
+	fs, err := selector.BuildFilters(filters)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +143,7 @@ func TestFilters_OpenRouterFreeFollowsUnknownPolicy(t *testing.T) {
 		fc := filterChain(t, entries, []config.ProviderConfig{{ID: "openrouter", BaseURL: or.URL, Enabled: true}},
 			config.FilterConfig{Name: "tool-calling", Settings: map[string]any{"unknown": "drop"}})
 		_, err := fc.Execute(context.Background(), toolReq())
-		if !errors.Is(err, strategy.ErrNoCandidates) {
+		if !errors.Is(err, selector.ErrNoCandidates) {
 			t.Fatalf("err = %v, want ErrNoCandidates", err)
 		}
 		if got := or.models(); len(got) != 0 {

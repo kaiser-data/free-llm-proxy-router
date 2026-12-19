@@ -12,7 +12,7 @@ import (
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/ratelimit"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/reliability"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/strategy"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/selector"
 )
 
 // fixedRT answers every upstream call in memory, so the benchmark measures
@@ -51,7 +51,7 @@ func benchServer(b *testing.B, entries int) *Server {
 		})
 	}
 	rl, rel := ratelimit.NewGlobalTracker(), reliability.New()
-	reg := strategy.NewRegistry(rel, rl, "", "", 3, 5, strategy.LongContextOptions{})
+	reg := selector.MustDefaultEngine(selector.WithSuccessRate(rel.SuccessRate), selector.WithCooldown(rl.IsOnCooldown))
 	s, err := NewServer(cfg, cat, reg, rl, nil, rel)
 	if err != nil {
 		b.Fatal(err)

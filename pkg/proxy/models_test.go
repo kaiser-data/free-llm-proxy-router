@@ -8,11 +8,11 @@ import (
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/strategy"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/selector"
 )
 
 func TestHandleModels_StrategiesProfilesDedupe(t *testing.T) {
-	s := &Server{strategyReg: strategy.NewRegistry(nil, nil, "", "", 0, 0, strategy.LongContextOptions{})}
+	s := &Server{engine: selector.MustDefaultEngine()}
 	cfg := &config.Config{}
 	cfg.Proxy.Agents = map[string]config.AgentProfile{"my-agent": {}}
 	if err := s.UpdateConfig(cfg); err != nil {

@@ -15,7 +15,7 @@ import (
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/ratelimit"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/reliability"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/strategy"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/selector"
 )
 
 // FallbackChain manages the ordered provider fallback logic.
@@ -32,7 +32,7 @@ import (
 //   - Cerebras: pre-emptive slowdown if remaining-requests < 2
 type FallbackChain struct {
 	Cfg      *config.Config
-	Strategy strategy.Strategy
+	Strategy selector.Strategy
 	Catalog  *catalog.Catalog
 	// Free is Catalog.FreeEntries() computed once per catalog load and shared
 	// by every request; it must not be modified. Nil computes it per call.
@@ -43,7 +43,11 @@ type FallbackChain struct {
 	HTTPClient         *http.Client
 	// Filters drop candidates that cannot serve the request (proxy.filters),
 	// built once per config load. Nil filters nothing.
-	Filters strategy.Filters
+	Filters selector.Filters
+	// MaxTokensCap caps max_tokens for requests routed through the agent
+	// (agents.<name>.max_tokens_cap). 0 falls back to the legacy
+	// proxy.strategy_overrides.<name>.max_tokens_cap.
+	MaxTokensCap int
 	// Stream asks providers for SSE. A provider's stream is committed to the
 	// client at its first content chunk; everything before that still falls
 	// back. Gemini is always buffered (its thoughts are stripped from the
@@ -85,6 +89,13 @@ type Response struct {
 	// bodyChecked/emptyBody: callProvider already parsed a buffered 200
 	// body (once, for both UsedModel and emptiness).
 	bodyChecked, emptyBody bool
+
+	// Provider is the provider that served the request; Attempts counts the
+	// upstream calls made and FallbackStep the providers that failed first.
+	// They feed the request metrics.
+	Provider     string
+	Attempts     int
+	FallbackStep int
 }
 
 // isEmpty reports whether a 200 carries no usable completion.
@@ -134,7 +145,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 	if freeEntries == nil {
 		freeEntries = fc.Catalog.FreeEntries()
 	}
-	stratReq := strategy.Request{
+	stratReq := selector.Request{
 		Messages:              req.Messages,
 		EstimatedPromptTokens: estimateTokens(req.Messages),
 		MaxTokens:             req.MaxTokens,
@@ -152,7 +163,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		log.Printf("fallback: filters %v left no candidate model", fc.Filters.Names())
 	}
 
-	ranked := fc.Strategy.Rank(stratReq, candidates, nil)
+	ranked := fc.Strategy.Rank(stratReq, candidates)
 	maxAttempts := fc.Cfg.Fallback.MaxAttempts
 	if maxAttempts < 0 {
 		maxAttempts = 5
@@ -242,6 +253,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		}
 		switch res.outcome {
 		case outSuccess:
+			res.resp.Provider, res.resp.Attempts, res.resp.FallbackStep = r.ProviderID, attempts, len(failedProviders)
 			return res.resp, nil
 		case outSkipModel:
 			continue
@@ -278,6 +290,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 			return nil, res.err
 		}
 		if res.outcome == outSuccess {
+			res.resp.Provider, res.resp.Attempts, res.resp.FallbackStep = "openrouter", attempts, len(failedProviders)
 			return res.resp, nil
 		}
 		noteFailure("openrouter", res)
@@ -291,7 +304,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		return lastRejection, nil
 	}
 	if filteredOut {
-		return nil, fmt.Errorf("%w (filters: %v)", strategy.ErrNoCandidates, fc.Filters.Names())
+		return nil, fmt.Errorf("%w (filters: %v)", selector.ErrNoCandidates, fc.Filters.Names())
 	}
 	if fc.Cfg.Fallback.MaxAttempts == 0 {
 		return nil, fmt.Errorf("all providers exhausted (unlimited attempts)")
@@ -314,7 +327,7 @@ func requireParameters(body map[string]any) {
 }
 
 // availableModels returns a provider's ranked models that are not on cooldown.
-func (fc *FallbackChain) availableModels(providerID string, ranked []strategy.RankedEntry) []string {
+func (fc *FallbackChain) availableModels(providerID string, ranked []selector.RankedEntry) []string {
 	var out []string
 	for _, m := range fc.collectProviderModels(providerID, ranked) {
 		if !fc.RateLimiter.IsOnCooldown(providerID + "/" + m) {
@@ -692,7 +705,7 @@ func (fc *FallbackChain) findProvider(id string) *config.ProviderConfig {
 	return findProviderCfg(fc.Cfg, id)
 }
 
-func (fc *FallbackChain) collectProviderModels(providerID string, ranked []strategy.RankedEntry) []string {
+func (fc *FallbackChain) collectProviderModels(providerID string, ranked []selector.RankedEntry) []string {
 	var models []string
 	for _, r := range ranked {
 		if r.ProviderID == providerID {
@@ -763,19 +776,21 @@ func (fc *FallbackChain) buildBody(providerID string, raw map[string]any, modelI
 
 	normalizeMaxTokens(body)
 
-	// Apply max_tokens_cap from strategy_overrides if the strategy has one configured
-	// and the client hasn't already requested fewer tokens.
-	if fc.Strategy != nil {
+	// Apply the agent's max_tokens_cap (or the legacy
+	// strategy_overrides.<name>.max_tokens_cap) unless the client already
+	// asked for fewer tokens.
+	capTokens := fc.MaxTokensCap
+	if capTokens == 0 && fc.Strategy != nil {
 		if overrides, ok := fc.Cfg.Proxy.StrategyOverrides[fc.Strategy.Name()]; ok {
 			if capRaw, ok := overrides["max_tokens_cap"]; ok {
-				cap, _ := toInt(capRaw)
-				if cap > 0 {
-					current, _ := toInt(body["max_tokens"])
-					if current == 0 || current > cap {
-						body["max_tokens"] = cap
-					}
-				}
+				capTokens, _ = toInt(capRaw)
 			}
+		}
+	}
+	if capTokens > 0 {
+		current, _ := toInt(body["max_tokens"])
+		if current == 0 || current > capTokens {
+			body["max_tokens"] = capTokens
 		}
 	}
 
