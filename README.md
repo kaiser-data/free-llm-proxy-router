@@ -7,13 +7,15 @@
 **One Go binary turns every free LLM tier you have into a single OpenAI-compatible endpoint.**<br>
 **When Groq says 429, your request moves on to Gemini, Cerebras or OpenRouter, and your tool never notices.**
 
+**437 free models, found for you** · **fallback across 15 providers** · **runs on a Pi Zero**
+
 [![CI](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kaiser-data/free-llm-proxy-router?color=2f7a4b)](https://github.com/kaiser-data/free-llm-proxy-router/releases/latest)
 [![Go](https://img.shields.io/badge/Go-1.25+-00ADD8?logo=go&logoColor=white)](go.mod)
-[![tests](https://img.shields.io/badge/tests-221%20passing-2f7a4b)](.github/workflows/ci.yml)
+[![tests](https://img.shields.io/badge/tests-222%20passing-2f7a4b)](.github/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[**Free model list**](FREE_MODELS.md) · [Why this one](#why-this-one) · [What's new](#whats-new) · [Install](#install) · [PicoClaw & small boards](#run-it-beside-picoclaw-on-a-10-board) · [Strategies](#pick-a-strategy) · [How it works](#how-it-works) · [Limits](#honest-limits)
+[**Free model list**](FREE_MODELS.md) · [Why this one](#why-this-one) · [What's new](#whats-new) · [Install](#install) · [Small boards](#run-it-on-a-10-board) · [Strategies](#pick-a-strategy) · [How it works](#how-it-works) · [Limits](#honest-limits)
 
 </div>
 
@@ -39,19 +41,21 @@
 
 ## Why this one
 
-Small enough to live on a $10 board next to your agent, fast enough that you never notice it, and strict about what counts as free.
+Other small gateways route to models you list by hand. This one **finds the free models for you** and **knows what each provider's errors mean**, and it is small enough to live on a $10 board next to your agent.
 
 | | |
 |---|---|
-| **One 9 MB binary** | Static Go, no runtime, no database. Prebuilt for Linux (amd64, arm64, armv6, armv7, riscv64), macOS and Windows, as archives and `.deb`/`.rpm`/`.apk`. |
-| **About 12 MB of RAM when idle** | With the full bundled catalog of about 1,150 models loaded. Requests, provider answers and the cache are each capped at 16 MB, so it fits beside an agent on a 512 MB board. |
+| **437 free models from 15 providers, found for you** | Discovered by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale, no model names to type. |
+| **Fallback that reads the error** | A `429` waits out the provider's own reset time, a `404` retires the model for an hour, a bad key tries your next key, an empty reply tries another model. Your tool sees one normal `200` ([full table](#how-it-works)). |
+| **Prebuilt for the boards agents run on** | Pi Zero and Pi 1 (`armv6`), 32-bit Pi OS (`armv7`), RISC-V (`riscv64`), plus arm64, amd64, macOS and Windows, as archives and `.deb`/`.rpm`/`.apk`. One `curl \| sh` picks the right one. |
+| **One 9 MB binary** | Static Go, no runtime, no database. |
+| **About 11 MiB of RAM when idle** | With the full bundled catalog of about 1,150 models loaded. Requests, provider answers and the cache are each capped at 16 MB, so it fits beside an agent on a 512 MB board. |
 | **Under 0.5 ms to route a request** | On one Jetson Orin Nano core with a 3000-model catalog, 25× faster than v0.1.8 ([#42](https://github.com/kaiser-data/free-llm-proxy-router/pull/42), [#111](https://github.com/kaiser-data/free-llm-proxy-router/pull/111)). |
 | **A 429 adds under a millisecond** | The next free model answers and your tool sees a normal `200` ([benchmark](#what-failover-costs-you)). |
-| **437 free models from 15 providers** | Found by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale. |
 | **Official free tiers only** | The API keys providers hand out. No OAuth tricks, no reused consumer sessions, no credit card. |
-| **About 10.5k lines of Go** | Readable in an afternoon. 221 tests, all run under the race detector in CI. |
+| **About 10.5k lines of Go** | Readable in an afternoon. 222 tests, all run under the race detector in CI. |
 
-<sub>Measured on v0.1.20 (18 Dec 2026). Binary sizes are the published release assets: 8.3 MB (riscv64) to 9.4 MB (amd64). Idle RAM on macOS. Routing time on one Jetson Orin Nano core, which is much faster than a Pi Zero. Model counts from the catalog scan of 17 Dec 2026.</sub>
+<sub>Measured on v0.1.20 (18 Dec 2026). Binary sizes are the published release assets: 8.3 MB (riscv64) to 9.4 MB (amd64). Idle RAM on `linux/arm64` (Jetson Orin Nano, median of 5 runs, 20 Dec 2026). Routing time on one Jetson Orin Nano core, which is much faster than a Pi Zero. Model counts from the catalog scan of 17 Dec 2026.</sub>
 
 ## The idea
 
@@ -87,9 +91,9 @@ This proxy does that once, locally, for every tool you use.
 4. **The first good answer** goes back to your tool. With `stream: true` the provider's own SSE stream is passed through token by token: the chain still falls back on anything that fails before the first content chunk (an error status, an error event, an empty stream, a dropped connection), then commits to that provider.
 5. **If every free model fails**, `fallback.max_attempts` upstream calls have failed (default 5; `0` means no cap, so every ranked provider is tried; each provider gets at most `fallback.max_models_per_provider` models, default 3, `0` for all of them), or `fallback.request_timeout` (90 s) passes, you get `503` with a `Retry-After` header, never a fake answer. If the request itself was rejected (`400`/`413`/`422`) by every provider that was called, and none was merely skipped for a cooldown (or two different providers rejected it), you get that error instead, since retrying would not help.
 
-## Why not a full AI gateway?
+## Why not another gateway?
 
-LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great when you want hundreds of providers, paid-key budgets and a web dashboard. This project is deliberately smaller:
+LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great when you want hundreds of providers, paid-key budgets and a web dashboard. Small Go gateways such as [llmhop](https://github.com/mirkolenz/llmhop) and [tiny-llm-gate](https://github.com/nSimonFR/tiny-llm-gate) are great in front of models you run or list yourself; tiny-llm-gate reports an even smaller binary and idle RAM than this one. **This project is the one that brings the free models with it** and routes around their rate limits:
 
 | | free-llm-proxy-router | Full AI gateways |
 |---|---|---|
@@ -108,6 +112,9 @@ Latest release: [**v0.1.20**](https://github.com/kaiser-data/free-llm-proxy-rout
 
 - **A fifth smaller: 8.9 MB instead of 11.4 MB** (`darwin/arm64`; 8.7 MB on `linux/arm64`, 9.2 MB on `linux/armv6`). Newer viper, cobra and fsnotify releases dropped most of their dependencies, and the proxy now uses one YAML library instead of two ([#108](https://github.com/kaiser-data/free-llm-proxy-router/pull/108), [#112](https://github.com/kaiser-data/free-llm-proxy-router/pull/112)).
 - **Faster routing, same choices.** Ranking no longer copies every catalog entry per request: 530 → 474 µs per request with the default strategy and 716 → 544 µs for `long_context` ranking, on one Jetson Orin Nano core (18 Dec 2026). Every strategy picks the same models in the same order as before ([#111](https://github.com/kaiser-data/free-llm-proxy-router/pull/111)).
+
+<details>
+<summary>Earlier releases: v0.1.9 to v0.1.19</summary>
 
 In [v0.1.19](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.19) (18 Dec 2026):
 
@@ -161,6 +168,8 @@ In [v0.1.11](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v
 
 From v0.1.9: 24× faster routing ([#42](https://github.com/kaiser-data/free-llm-proxy-router/pull/42)), model filters for context size and tool calling ([#38](https://github.com/kaiser-data/free-llm-proxy-router/pull/38)), and a 16 MB memory ceiling for answers and cache ([#43](https://github.com/kaiser-data/free-llm-proxy-router/pull/43)).
 
+</details>
+
 ## Use it with your tools
 
 Anything that speaks the OpenAI API works. Point it at the proxy and use any API key, because the proxy holds the real ones:
@@ -173,11 +182,11 @@ export OPENAI_API_KEY=unused                      # or your proxy.auth_token
 
 In GUI tools (Continue, Cline, Open WebUI, LibreChat…), add an "OpenAI-compatible" provider with base URL `http://localhost:8080/v1`. `GET /v1/models` lists `auto`, every strategy, your agent profiles and all free models, so they show up in model pickers.
 
-## Run it beside PicoClaw on a $10 board
+## Run it on a $10 board
 
-[PicoClaw](https://github.com/sipeed/picoclaw) runs an AI agent on a Pi Zero or a Sipeed RISC-V board. It still needs a model API, and a single free tier runs dry fast. Run this proxy **on the same board** and PicoClaw gets every free tier you have, with fallback, through one local endpoint.
+Agents now run on a Pi Zero or a Sipeed RISC-V board. They still need a model API, and a single free tier runs dry fast. Run this proxy **on the same board** and the agent gets every free tier you have, with fallback, through one local endpoint on `localhost:8080/v1`.
 
-Add it to PicoClaw's `config.json` as a custom OpenAI-compatible provider ([PicoClaw's provider docs](https://github.com/sipeed/picoclaw/blob/main/docs/guides/providers.md)):
+Example: [PicoClaw](https://github.com/sipeed/picoclaw) takes it as a custom OpenAI-compatible provider in its `config.json` ([PicoClaw's provider docs](https://github.com/sipeed/picoclaw/blob/main/docs/guides/providers.md)):
 
 ```json
 {
@@ -199,7 +208,7 @@ Use `"model": "coding"`, `"speed"` or any other [strategy](#pick-a-strategy) in 
 | | Measured |
 |---|---|
 | Binary | about 9 MB, static, no runtime (`CGO_ENABLED=0`; v0.1.20 release: 8.9 MB on `darwin/arm64`, 8.7 MB on `linux/arm64`, 9.2 MB on `linux/armv6`, 8.3 MB on `linux/riscv64`; v0.1.19 was 11.1–11.7 MB) |
-| Memory | about 12 MB resident when idle (v0.1.20 on macOS arm64, bundled catalog of 1,150 models loaded; median of 5 runs 10.2 MB, range 9.5–13.6 MB, 18 Dec 2026) |
+| Memory | 11.2 MiB resident when idle (`linux/arm64` release-flag build of `main`, bundled catalog of 1,150 models loaded, no keys; median of 5 runs, range 10.6–11.7 MiB, Jetson Orin Nano, 20 Dec 2026) |
 | Routing overhead | 0.47 ms and 158 KB per request on one Jetson Orin Nano core, 3000-model catalog, default strategy (`BenchmarkChatCompletions_Buffered`, median of 6 runs, 18 Dec 2026; was 12 ms and 2.5 MB in v0.1.8) |
 | Memory ceiling | requests, provider answers and the response cache are each capped at 16 MB |
 | Prebuilt for | `linux/arm` v6 (Pi Zero, Pi 1), v7 (32-bit Pi OS, LicheePi), `linux/riscv64` (LicheeRV Nano), `linux/arm64`, `amd64`, as archives and `.deb`/`.rpm`/`.apk` |
@@ -428,12 +437,16 @@ configs/            bundled config and the free-model catalog
 ## Development
 
 ```bash
-go test -race ./...    # 221 tests
+go test -race ./...    # 222 tests
 go vet ./...
 make build
 ```
 
 **Next:** ranking only the top candidates instead of the whole catalog · benchmarks on a Pi Zero and a RISC-V board ([how to run them](docs/first-token-timeout.md#on-real-small-boards); results welcome).
+
+## Built with it
+
+Running this behind an agent, a bot, a home-lab service or a board in a drawer? **Show it.** Open a [showcase issue](https://github.com/kaiser-data/free-llm-proxy-router/issues/new?template=showcase.yml) with what you built, the board or machine it runs on, and which strategy you use. Projects that people share land in this list, and real setups decide what gets built next.
 
 ## Contributors
 

@@ -1,0 +1,38 @@
+name: Show what you built
+description: Share a project that uses free-llm-proxy-router, for the "Built with it" list in the README.
+title: "Showcase: "
+labels: ["showcase"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for sharing! Projects posted here can be listed under "Built with it" in the README (ask us to leave yours out if you prefer).
+  - type: input
+    id: project
+    attributes:
+      label: Project
+      description: Name and link (repo, post or video).
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What it does
+      description: One or two sentences. Which tool or agent talks to the proxy?
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Runs on
+      description: e.g. Pi Zero 2 W, LicheeRV Nano, a VPS, a laptop.
+  - type: input
+    id: strategy
+    attributes:
+      label: Strategy and providers
+      description: e.g. "coding" strategy with Groq, Gemini and OpenRouter keys.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything that surprised you
+      description: What worked well, what broke, numbers you measured.
