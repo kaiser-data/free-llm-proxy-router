@@ -593,9 +593,7 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 		return
 	}
 	if req.Stream && resp.StatusCode == http.StatusOK {
-		if resp.UsedModel != "" {
-			w.Header().Set("X-Used-Model", resp.UsedModel)
-		}
+		setRouteHeaders(w.Header(), resp)
 		writeCompletionAsSSE(w, resp.Body)
 		return
 	}
@@ -605,9 +603,7 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 	}
 
 	copyUpstreamHeaders(w.Header(), resp.Header)
-	if resp.UsedModel != "" {
-		w.Header().Set("X-Used-Model", resp.UsedModel)
-	}
+	setRouteHeaders(w.Header(), resp)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(resp.StatusCode)
 	w.Write(resp.Body)
