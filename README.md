@@ -83,7 +83,7 @@ This proxy does that once, locally, for every tool you use.
    | timeout or connection error | moves on and lowers that provider's reliability score |
    | `200` with no content | tries another model; an empty reply cut off by `max_tokens` is kept only as a last resort |
 4. **The first good answer** goes back to your tool. With `stream: true` the provider's own SSE stream is passed through token by token: the chain still falls back on anything that fails before the first content chunk (an error status, an error event, an empty stream, a dropped connection), then commits to that provider.
-5. **If every free model fails**, `fallback.max_attempts` upstream calls have failed (default 5; `0` means no cap, so every ranked provider is tried; each provider gets at most `fallback.max_models_per_provider` models, default 3, `0` for all of them), or `fallback.request_timeout` (90 s) passes, you get `503` with a `Retry-After` header, never a fake answer. If the request itself was rejected (`400`/`413`/`422`) by every provider that was called, and none was merely skipped for a cooldown (or two different providers rejected it), you get that error instead, since retrying would not help.
+5. **If every free model fails**, `fallback.max_attempts` upstream calls have failed (default 5; `0` means no cap, so every ranked provider is tried; each provider gets at most `fallback.max_models_per_provider` models, default 3, `0` for all of them); the cap never ends a request before `fallback.min_providers` different providers (default 3) had a turn, so one failing provider cannot use up the budget, or `fallback.request_timeout` (90 s) passes, you get `503` with a `Retry-After` header, never a fake answer. If the request itself was rejected (`400`/`413`/`422`) by every provider that was called, and none was merely skipped for a cooldown (or two different providers rejected it), you get that error instead, since retrying would not help.
 
 ## Why not a full AI gateway?
 
@@ -268,7 +268,7 @@ agents:
     parallel: 3                  # best model of each of the 3 best providers
 ```
 
-If `agents.default` is missing, it ranks with `proxy.strategy`. Fields you can read while ranking: `PromptTokens MaxTokens Stream HasTools Model Provider ModelID Free Tier Context ParamsB SizeClass Caps Family SuccessRate RateHeadroom ToolsSupported Meta`; helpers: `HasCap`, `ProviderSpeedScore`, `TierScore`, `ContextTier`. Errors (unknown field, bad expression, a field not valid in that context, unknown YAML key) stop startup and name the agent or selector; a bad config on hot reload is rejected and the old one keeps running.
+If `agents.default` is missing, it ranks with `proxy.strategy`. The full reference of every variable (with type, unit, where it is available and what zero means) and every function (`HasCap`, `Known`, `Clamp`, `Hour`, `Weekday`, `ProviderSpeedScore`, ...) is in [docs/selectors.md](docs/selectors.md), generated from the code (`make docs`). Errors (unknown field, bad expression, a field not valid in that context, unknown YAML key) stop startup and name the agent or selector; a bad config on hot reload is rejected and the old one keeps running.
 
 `proxy.similar` and `proxy.strategy_overrides.long_context` no longer have an effect (`max_tokens_cap` and `parallel.fan_out` still do).
 
@@ -297,7 +297,7 @@ metrics:
     chart: band                   # p10-p90 range with the median marked
 ```
 
-`chart` is `line`, `bar`, `heatmap` or `band` (default: counter `line`, gauge `bar`, histogram `band`, stateset `heatmap`). Histograms draw as a heatmap or bars of answers per bucket, or as a band; a single value has no range, so counters and gauges treat `band` as `bar`. Counters and histograms see each finished request (`Agent Provider ModelID Status ErrorKind LatencyMs CompletionTokens Attempts FallbackStep ...`); gauges and statesets are evaluated per provider whenever the page loads (`Provider SuccessRate RateHeadroom CooldownActive`). Labels may not be free text or unbounded numbers (`Model`, `LatencyMs`, ...), and each metric keeps at most 1000 label combinations; further observations are dropped and counted in `dropped_series` of `/stats`. With `proxy.auth_token` set the dashboard page cannot send the token; fetch `/metrics` with it instead.
+`chart` is `line`, `bar`, `heatmap` or `band` (default: counter `line`, gauge `bar`, histogram `band`, stateset `heatmap`). Histograms draw as a heatmap or bars of answers per bucket, or as a band; a single value has no range, so counters and gauges treat `band` as `bar`. Counters and histograms see each finished request; gauges and statesets are evaluated per provider whenever the page loads. Which fields each context can read is listed in [docs/selectors.md](docs/selectors.md). Labels may not be free text or unbounded numbers (`Model`, `LatencyMs`, ...), and each metric keeps at most 1000 label combinations; further observations are dropped and counted in `dropped_series` of `/stats`. With `proxy.auth_token` set the dashboard page cannot send the token; fetch `/metrics` with it instead.
 
 **Agent profiles** bundle a strategy or a pinned model with defaults, so each tool can ask for its own name. The bundled config defines `coding`, `summariser`, `reliable`, `long-context` and `precise`:
 

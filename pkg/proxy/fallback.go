@@ -211,8 +211,13 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 			otherFailures = true
 		}
 	}
+	// Providers that got at least one upstream call. The attempt budget
+	// counts calls, so model retries on the first provider could otherwise
+	// spend all of it and leave no fallback: the budget only ends the walk
+	// once min_providers different providers had their turn.
+	providersCalled := map[string]bool{}
 	for _, r := range ranked {
-		if maxAttempts > 0 && attempts >= maxAttempts {
+		if maxAttempts > 0 && attempts >= maxAttempts && len(providersCalled) >= fc.Cfg.Fallback.MinProviders {
 			break
 		}
 		if failedProviders[r.ProviderID] {
@@ -245,6 +250,9 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 
 		res := fc.attempt(ctx, r.ProviderID, modelID, body, est)
 		attempts += res.calls
+		if res.calls > 0 {
+			providersCalled[r.ProviderID] = true
+		}
 		if res.err != nil {
 			return nil, res.err // request deadline or client gone
 		}

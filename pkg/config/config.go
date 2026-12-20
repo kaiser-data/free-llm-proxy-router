@@ -130,6 +130,12 @@ type FallbackConfig struct {
 	RetryOn429  bool `mapstructure:"retry_on_429"`
 	RetryOn5xx  bool `mapstructure:"retry_on_5xx"`
 	MaxAttempts int  `mapstructure:"max_attempts"`
+	// MinProviders is how many different providers a request gets to try
+	// before max_attempts can end it. max_attempts counts upstream calls
+	// (model retries and key slots too), so without this a provider that
+	// fails on several models could use the whole budget and leave no
+	// fallback at all. 0 = max_attempts alone decides.
+	MinProviders int `mapstructure:"min_providers"`
 	// MaxModelsPerProvider bounds how many models of one provider a single
 	// request tries after model-level errors, so a large provider (NVIDIA
 	// NIM, 70+ models) cannot starve later providers. 0 or negative = walk
@@ -301,6 +307,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("fallback.retry_on_429", true)
 	v.SetDefault("fallback.retry_on_5xx", true)
 	v.SetDefault("fallback.max_attempts", 5)
+	v.SetDefault("fallback.min_providers", 3)
 	v.SetDefault("fallback.max_models_per_provider", 3)
 	v.SetDefault("fallback.cerebras_request_spacing_ms", 100)
 	v.SetDefault("fallback.request_timeout", "90s")

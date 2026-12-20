@@ -813,3 +813,61 @@ func TestFallbackChain_MaxAttempts(t *testing.T) {
 		})
 	}
 }
+
+// A provider that fails on several models must not use up max_attempts and
+// leave the request without a fallback: min_providers keeps the walk going
+// until that many providers had a turn.
+func TestFallbackChain_MinProvidersSurvivesAttemptBudget(t *testing.T) {
+	fail := func(calls *int) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			*calls++
+			http.Error(w, `{"error":{"message":"model not found"}}`, http.StatusNotFound)
+		}))
+	}
+	var callsA, callsB int
+	srvA, srvB := fail(&callsA), fail(&callsB)
+	defer srvA.Close()
+	defer srvB.Close()
+	srvC := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"model":"c0","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`))
+	}))
+	defer srvC.Close()
+
+	run := func(minProviders int) (*Response, error) {
+		callsA, callsB = 0, 0
+		fc, _, _ := newTestChain(srvA.URL, "pa", "a0")
+		fc.Cfg.Providers = []config.ProviderConfig{
+			{ID: "pa", BaseURL: srvA.URL, Enabled: true},
+			{ID: "pb", BaseURL: srvB.URL, Enabled: true},
+			{ID: "pc", BaseURL: srvC.URL, Enabled: true},
+		}
+		fc.Cfg.Fallback.MaxAttempts = 3
+		fc.Cfg.Fallback.MaxModelsPerProvider = 3
+		fc.Cfg.Fallback.MinProviders = minProviders
+		fc.Strategy = listStrategy{
+			{ProviderID: "pa", ModelID: "a0"}, {ProviderID: "pa", ModelID: "a1"}, {ProviderID: "pa", ModelID: "a2"},
+			{ProviderID: "pb", ModelID: "b0"},
+			{ProviderID: "pc", ModelID: "c0"},
+		}
+		return fc.Execute(context.Background(), Request{Messages: []map[string]any{{"role": "user", "content": "hi"}}})
+	}
+
+	// Without the guarantee, provider A's three model failures spend the budget.
+	if resp, err := run(0); err == nil {
+		resp.Close()
+		t.Fatal("min_providers=0: expected the budget to run out on provider A")
+	}
+	// With it, B and C still get their turn and C answers.
+	resp, err := run(3)
+	if err != nil {
+		t.Fatalf("min_providers=3: %v", err)
+	}
+	defer resp.Close()
+	if resp.Provider != "pc" {
+		t.Errorf("answered by %q, want pc", resp.Provider)
+	}
+	if callsA != 3 || callsB != 1 {
+		t.Errorf("calls A=%d B=%d, want 3 and 1", callsA, callsB)
+	}
+}
