@@ -3,10 +3,12 @@ module github.com/kaiser-data/free-llm-proxy-router
 go 1.25.0
 
 require (
+	github.com/expr-lang/expr v1.18.2
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
 	go.yaml.in/yaml/v3 v3.0.4
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (

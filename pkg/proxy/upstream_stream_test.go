@@ -17,7 +17,7 @@ import (
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/ratelimit"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/reliability"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/strategy"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/selector"
 )
 
 const (
@@ -184,7 +184,7 @@ func TestStream_FirstChunkArrivesBeforeProviderFinishes(t *testing.T) {
 	cfg.Proxy.Strategy = "adaptive"
 	cat := &catalog.Catalog{Entries: []catalog.CatalogEntry{{ProviderID: "alpha", ModelID: "m", IsFree: true}}}
 	rl, rel := ratelimit.NewGlobalTracker(), reliability.New()
-	s, err := NewServer(cfg, cat, strategy.NewRegistry(rel, rl, "", "", 3, 5, strategy.LongContextOptions{}), rl, nil, rel)
+	s, err := NewServer(cfg, cat, selector.MustDefaultEngine(selector.WithSuccessRate(rel.SuccessRate), selector.WithCooldown(rl.IsOnCooldown)), rl, nil, rel)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func singleProviderServer(upstreamURL string, mutate func(*config.Config)) *Serv
 	}
 	cat := &catalog.Catalog{Entries: []catalog.CatalogEntry{{ProviderID: "alpha", ModelID: "m", IsFree: true}}}
 	rl, rel := ratelimit.NewGlobalTracker(), reliability.New()
-	s, err := NewServer(cfg, cat, strategy.NewRegistry(rel, rl, "", "", 3, 5, strategy.LongContextOptions{}), rl, nil, rel)
+	s, err := NewServer(cfg, cat, selector.MustDefaultEngine(selector.WithSuccessRate(rel.SuccessRate), selector.WithCooldown(rl.IsOnCooldown)), rl, nil, rel)
 	if err != nil {
 		panic(err)
 	}

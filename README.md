@@ -85,7 +85,7 @@ This proxy does that once, locally, for every tool you use.
    | timeout or connection error | moves on and lowers that provider's reliability score |
    | `200` with no content | tries another model; an empty reply cut off by `max_tokens` is kept only as a last resort |
 4. **The first good answer** goes back to your tool. With `stream: true` the provider's own SSE stream is passed through token by token: the chain still falls back on anything that fails before the first content chunk (an error status, an error event, an empty stream, a dropped connection), then commits to that provider.
-5. **If every free model fails**, `fallback.max_attempts` upstream calls have failed (default 5; `0` means no cap, so every ranked provider is tried; each provider gets at most `fallback.max_models_per_provider` models, default 3, `0` for all of them), or `fallback.request_timeout` (90 s) passes, you get `503` with a `Retry-After` header, never a fake answer. If the request itself was rejected (`400`/`413`/`422`) by every provider that was called, and none was merely skipped for a cooldown (or two different providers rejected it), you get that error instead, since retrying would not help.
+5. **If every free model fails**, `fallback.max_attempts` upstream calls have failed (default 5; `0` means no cap, so every ranked provider is tried; each provider gets at most `fallback.max_models_per_provider` models, default 3, `0` for all of them); the cap never ends a request before `fallback.min_providers` different providers (default 3) had a turn, so one failing provider cannot use up the budget, or `fallback.request_timeout` (90 s) passes, you get `503` with a `Retry-After` header, never a fake answer. If the request itself was rejected (`400`/`413`/`422`) by every provider that was called, and none was merely skipped for a cooldown (or two different providers rejected it), you get that error instead, since retrying would not help.
 
 ## Why not a full AI gateway?
 
@@ -96,9 +96,9 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 | Install | one static binary, about 9 MB | Node or Python runtime, Docker, often a database |
 | Scope | **free tiers only**: official, recharging, no card | paid, free and subscription logins |
 | Terms of service | official API keys only, no OAuth or session reuse | some route through consumer subscriptions |
-| Code you have to trust | about 10.5k lines of Go (tests not counted), readable in an afternoon | very large codebases |
+| Code you have to trust | about 9.6k lines of Go (tests not counted), readable in an afternoon | very large codebases |
 | Free-model catalog | discovered from the providers' model APIs, [refreshed weekly](FREE_MODELS.md) | curated lists |
-| Prebuilt for | Linux (amd64, arm64, armv6 for the Pi Zero, armv7, riscv64), macOS, Windows; benchmarked on a Mac and a Jetson Orin Nano so far | servers |
+| Runs on | laptop, Raspberry Pi (Zero included), RISC-V boards, NAS, $4 VPS, CI runner | servers |
 
 **OpenRouter is not an alternative but one of the providers.** Its free models are in the catalog, and the proxy uses OpenRouter's own `models[]` fallback and its `openrouter/free` router as the last resort. On its own, OpenRouter's free tier is one daily quota. Here it is one of 15 providers, and a 429 from it moves the request on to Groq, Gemini or Cerebras.
 
@@ -138,7 +138,7 @@ In [v0.1.14](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v
 
 - **Config now lives in `~/.config/free-llm-proxy-router/`** (`$XDG_CONFIG_HOME/free-llm-proxy-router/` if set). The old `~/.free-llm-proxy-router/` is still read, with a one-line log hint to move it; new files are written to the new directory ([#82](https://github.com/kaiser-data/free-llm-proxy-router/pull/82), from [#50](https://github.com/kaiser-data/free-llm-proxy-router/pull/50) by [@BenediktChlopik](https://github.com/BenediktChlopik)).
 - **GitHub Models is removed.** GitHub [retired the service](https://docs.github.com/en/github-models) on 30 July 2026. If your own `config.yaml` still has a `github-models` entry, delete it or set `enabled: false`, so no fallback attempt is spent on it.
-- **`free-llm-scan update` fills missing context windows** from [models.dev](https://models.dev), so `context-fit` and `long_context` can size models whose provider lists no window: 545 of 830 in the bundled catalog (15 Dec 2026). It uses the provider's own entry if there is one, also where models.dev names the provider differently ([#84](https://github.com/kaiser-data/free-llm-proxy-router/pull/84)), otherwise the smallest window listed ([#78](https://github.com/kaiser-data/free-llm-proxy-router/pull/78), by [@zedtux](https://github.com/zedtux)).
+- **`free-llm-scan update` fills missing context windows** from [models.dev](https://models.dev), so `context-fit` and `long_context` can size models whose provider lists no window: 537 of 822 in the bundled catalog (12 Dec 2026). It uses the provider's own entry if there is one, also where models.dev names the provider differently ([#84](https://github.com/kaiser-data/free-llm-proxy-router/pull/84)), otherwise the smallest window listed ([#78](https://github.com/kaiser-data/free-llm-proxy-router/pull/78), by [@zedtux](https://github.com/zedtux)).
 - **`fallback.max_models_per_provider` sets how many models of one provider a request tries** before moving on (default 3, as before; `0` walks every ranked model of the provider) ([#77](https://github.com/kaiser-data/free-llm-proxy-router/pull/77), by [@zedtux](https://github.com/zedtux)).
 
 In [v0.1.13](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.13) (4 Dec 2026):
@@ -239,13 +239,69 @@ Put a strategy name in the `model` field, or set the default in `config.yaml`:
 | `speed` | fastest providers first (Cerebras, Groq) | chat, autocomplete |
 | `volume` | highest daily request limits | batch jobs |
 | `coding` | models with code capability | coding agents |
-| `long_context` | largest context window first (small prompts can rank quality-first, off by default) | long documents |
+| `long_context` | largest context window first | long documents |
 | `balanced` | 14–79B models | quality per token |
 | `small` / `tiny` | 3–13B / under 3B models | low latency |
 | `reliable` | highest measured success rate | unattended scripts |
 | `economical` | recharging free tiers before credit-based ones | saving credits |
-| `similar` | the same model family as a reference model | consistency |
+| `similar` | neutral ranking; write a selector with `Family` to prefer one family | consistency |
 | `parallel` | the fastest model of each of the `fan_out` fastest providers, tried in turn | spreading load across providers |
+
+### Selectors: write your own strategy
+
+Every strategy above is a built-in *selector preset*: an [expr](https://expr-lang.org) expression evaluated per candidate model. A `false` result drops the model, a number adds to its score (lower ranks first), and scores of several selectors add up. Define your own in `config.yaml` (top-level sections, next to `proxy:`):
+
+```yaml
+selectors:
+  big-context: Context >= 128000                # short form: just the expression
+  cheap-fast:
+    expr: ProviderSpeedScore(Provider) * 10 + ParamsB
+    unknown: drop        # keep (default) | drop: what to do when the expression cannot be evaluated
+    help: fastest small models
+
+agents:
+  default:                       # required; used for "auto" and unknown model names
+    selectors: [adaptive]
+  reader:                        # model: "reader"
+    selectors:
+      - big-context
+      - {expr: "(1 - SuccessRate) * 3"}          # inline selector
+    max_tokens_cap: 2048
+  spread:
+    selectors: [speed]
+    parallel: 3                  # best model of each of the 3 best providers
+```
+
+If `agents.default` is missing, it ranks with `proxy.strategy`. The full reference of every variable (with type, unit, where it is available and what zero means) and every function (`HasCap`, `Known`, `Clamp`, `Hour`, `Weekday`, `ProviderSpeedScore`, ...) is in [docs/selectors.md](docs/selectors.md), generated from the code (`make docs`). Errors (unknown field, bad expression, a field not valid in that context, unknown YAML key) stop startup and name the agent or selector; a bad config on hot reload is rejected and the old one keeps running.
+
+`proxy.similar` and `proxy.strategy_overrides.long_context` no longer have an effect (`max_tokens_cap` and `parallel.fan_out` still do).
+
+### Metrics
+
+Metrics are defined with the same selectors and drawn with [Vega-Lite](https://vega.github.io/vega-lite/), not exported as OpenMetrics/Prometheus text.
+
+- `GET /dashboard` draws every metric in your browser with a time axis: it samples `/stats` every 5 s and keeps the last 10 minutes in the open tab (lost on reload; counters show the increase per refresh, histograms the p10–p90 band and median). It loads the Vega libraries from jsDelivr, so the browser needs internet access.
+- `GET /metrics` returns a JSON array of Vega-Lite v5 specs, one per metric, data inlined. Paste one into the [Vega editor](https://vega.github.io/editor/) or any Vega-Lite renderer.
+- `GET /stats` returns the same numbers as plain JSON, with the chart hint of each metric.
+
+Everything is in memory and resets on restart. The router keeps current totals, not history, so `/metrics` specs are single snapshots (a `line` there connects the series of one snapshot); only `/dashboard` builds a history, in the browser. Without a `metrics:` section the proxy exports debugging presets: `requests_total`, `request_duration_seconds` and `model_request_duration_seconds` (buckets double from 125 ms to 32 s, so a typical ~2 s answer lands in the middle), `request_attempts`, `fallbacks_total`, `request_errors_total`, `provider_success_ratio` and `provider_cooldown`. To define your own:
+
+```yaml
+metrics:
+  slow_requests:
+    type: counter                 # counter | gauge | histogram | stateset
+    selectors: ["LatencyMs > 5000"]            # a false selector skips the request
+    labels: {agent: Agent, provider: Provider}
+    chart: bar
+  request_duration:
+    type: histogram
+    unit: seconds                 # axis title
+    selectors: ["LatencyMs / 1000.0"]
+    buckets: [0.5, 1, 5, 30]
+    chart: band                   # p10-p90 range with the median marked
+```
+
+`chart` is `line`, `bar`, `heatmap` or `band` (default: counter `line`, gauge `bar`, histogram `band`, stateset `heatmap`). Histograms draw as a heatmap or bars of answers per bucket, or as a band; a single value has no range, so counters and gauges treat `band` as `bar`. Counters and histograms see each finished request; gauges and statesets are evaluated per provider whenever the page loads. Which fields each context can read is listed in [docs/selectors.md](docs/selectors.md). Labels may not be free text or unbounded numbers (`Model`, `LatencyMs`, ...), and each metric keeps at most 1000 label combinations; further observations are dropped and counted in `dropped_series` of `/stats`. With `proxy.auth_token` set the dashboard page cannot send the token; fetch `/metrics` with it instead.
 
 **Agent profiles** bundle a strategy or a pinned model with defaults, so each tool can ask for its own name. The bundled config defines `coding`, `summariser`, `reliable`, `long-context` and `precise`:
 
@@ -405,7 +461,7 @@ cmd/
   free-llm-bench/   strategy benchmark
 pkg/
   proxy/            HTTP handlers, fallback chain, SSE re-emission, cache
-  strategy/         the routing strategies
+  selector/         expr-based selector engine: agents, presets, filters, /metrics
   catalog/          catalog model, persistence, hot reload, git sync
   scan/             one scanner per provider API
   ratelimit/        rate-limit header parsing, cooldowns, daily usage
@@ -433,7 +489,7 @@ go vet ./...
 make build
 ```
 
-**Next:** ranking only the top candidates instead of the whole catalog · benchmarks on a Pi Zero and a RISC-V board ([how to run them](docs/first-token-timeout.md#on-real-small-boards); results welcome).
+**Next:** Gemini tool-call signatures across turns ([#30](https://github.com/kaiser-data/free-llm-proxy-router/pull/30)) · OpenRouter `models[]` capped at 3 ([#33](https://github.com/kaiser-data/free-llm-proxy-router/pull/33)) · ranking only the top candidates instead of the whole catalog.
 
 ## Contributors
 

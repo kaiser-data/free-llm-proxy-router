@@ -1,4 +1,4 @@
-.PHONY: all build test lint clean install-tools help
+.PHONY: all build test lint clean install-tools help docs
 
 GOBIN ?= $(shell go env GOPATH)/bin
 GOCMD = $(shell which go || echo /home/marty/go-sdk/go/bin/go)
@@ -25,6 +25,9 @@ build-scan: ## Build only the scan binary
 build-bench: ## Build only the bench binary
 	@mkdir -p $(BINDIR)
 	$(GOCMD) build $(LDFLAGS) -o $(BINDIR)/free-llm-bench ./cmd/free-llm-bench
+
+docs: ## Regenerate docs/selectors.md from the selector registry
+	$(GOCMD) run ./cmd/free-llm-docs docs/selectors.md
 
 test: ## Run unit tests
 	$(GOCMD) test ./... -count=1

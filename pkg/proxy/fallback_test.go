@@ -14,10 +14,9 @@ import (
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/ratelimit"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/reliability"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/strategy"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/selector"
 )
 
 // mockStrategy always returns a single ranked entry for the given provider/model.
@@ -27,8 +26,8 @@ type mockStrategy struct {
 }
 
 func (m *mockStrategy) Name() string { return "mock" }
-func (m *mockStrategy) Rank(_ strategy.Request, _ []catalog.CatalogEntry, _ *models.EnrichedCatalog) []strategy.RankedEntry {
-	return []strategy.RankedEntry{{
+func (m *mockStrategy) Rank(_ selector.Request, _ []catalog.CatalogEntry) []selector.RankedEntry {
+	return []selector.RankedEntry{{
 		ProviderID: m.providerID,
 		ModelID:    m.modelID,
 	}}
@@ -297,10 +296,10 @@ func TestIsZeroQuota(t *testing.T) {
 }
 
 // listStrategy returns the given entries in order.
-type listStrategy []strategy.RankedEntry
+type listStrategy []selector.RankedEntry
 
 func (l listStrategy) Name() string { return "list" }
-func (l listStrategy) Rank(_ strategy.Request, _ []catalog.CatalogEntry, _ *models.EnrichedCatalog) []strategy.RankedEntry {
+func (l listStrategy) Rank(_ selector.Request, _ []catalog.CatalogEntry) []selector.RankedEntry {
 	return l
 }
 
@@ -347,7 +346,7 @@ func TestFallbackChain_ModelErrorsCappedPerProvider(t *testing.T) {
 	fc.Cfg.Fallback.MaxModelsPerProvider = 3
 	var ranked listStrategy
 	for _, id := range []string{"m0", "m1", "m2", "m3", "m4", "m5"} {
-		ranked = append(ranked, strategy.RankedEntry{ProviderID: "nvidia-nim", ModelID: id})
+		ranked = append(ranked, selector.RankedEntry{ProviderID: "nvidia-nim", ModelID: id})
 	}
 	fc.Strategy = ranked
 	_, _ = fc.Execute(context.Background(), Request{Messages: []map[string]any{{"role": "user", "content": "hi"}}})
@@ -371,7 +370,7 @@ func TestFallbackChain_ExhaustiveWalkTriesEveryReadyModel(t *testing.T) {
 	fc.Cfg.Fallback.MaxModelsPerProvider = 0 // unlimited
 	var ranked listStrategy
 	for i := 0; i < 6; i++ {
-		ranked = append(ranked, strategy.RankedEntry{ProviderID: "gemini", ModelID: fmt.Sprintf("m%d", i)})
+		ranked = append(ranked, selector.RankedEntry{ProviderID: "gemini", ModelID: fmt.Sprintf("m%d", i)})
 	}
 	fc.Strategy = ranked
 	_, _ = fc.Execute(context.Background(), Request{Messages: []map[string]any{{"role": "user", "content": "hi"}}})
@@ -429,7 +428,7 @@ func TestFallbackChain_OpenRouterModelsArrayCappedAtThree(t *testing.T) {
 	fc.Cfg.Fallback.MaxAttempts = 50
 	var ranked listStrategy
 	for i := 0; i < 5; i++ {
-		ranked = append(ranked, strategy.RankedEntry{ProviderID: "openrouter", ModelID: fmt.Sprintf("m%d", i)})
+		ranked = append(ranked, selector.RankedEntry{ProviderID: "openrouter", ModelID: fmt.Sprintf("m%d", i)})
 	}
 	fc.Strategy = ranked
 	_, _ = fc.Execute(context.Background(), Request{Messages: []map[string]any{{"role": "user", "content": "hi"}}})
@@ -597,7 +596,7 @@ func TestFallbackChain_ModelErrorsDoNotCoolDownProvider(t *testing.T) {
 	fc.Cfg.Fallback.MaxAttempts = 20
 	var ranked listStrategy
 	for i := 0; i < 12; i++ {
-		ranked = append(ranked, strategy.RankedEntry{ProviderID: "gemini", ModelID: fmt.Sprintf("m%d", i)})
+		ranked = append(ranked, selector.RankedEntry{ProviderID: "gemini", ModelID: fmt.Sprintf("m%d", i)})
 	}
 	fc.Strategy = ranked
 	for i := 0; i < 4; i++ {
@@ -800,7 +799,7 @@ func TestFallbackChain_MaxAttempts(t *testing.T) {
 					model = "last"
 				}
 				fc.Cfg.Providers = append(fc.Cfg.Providers, config.ProviderConfig{ID: id, BaseURL: srv.URL, Enabled: true})
-				ranked = append(ranked, strategy.RankedEntry{ProviderID: id, ModelID: model})
+				ranked = append(ranked, selector.RankedEntry{ProviderID: id, ModelID: model})
 			}
 			fc.Strategy = ranked
 
@@ -812,5 +811,73 @@ func TestFallbackChain_MaxAttempts(t *testing.T) {
 				t.Errorf("upstream calls = %d, want %d", n, tc.wantCalls)
 			}
 		})
+	}
+}
+
+// A provider that fails on several models must not use up max_attempts and
+// leave the request without a fallback: min_providers keeps the walk going
+// until that many providers had a turn.
+func TestFallbackChain_MinProvidersSurvivesAttemptBudget(t *testing.T) {
+	fail := func(calls *int) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			*calls++
+			http.Error(w, `{"error":{"message":"model not found"}}`, http.StatusNotFound)
+		}))
+	}
+	var callsA, callsB int
+	srvA, srvB := fail(&callsA), fail(&callsB)
+	defer srvA.Close()
+	defer srvB.Close()
+	srvC := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"model":"c0","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`))
+	}))
+	defer srvC.Close()
+
+	run := func(minProviders int) (*Response, error) {
+		callsA, callsB = 0, 0
+		fc, _, _ := newTestChain(srvA.URL, "pa", "a0")
+		fc.Catalog = &catalog.Catalog{Entries: []catalog.CatalogEntry{
+			{ProviderID: "pa", ModelID: "a0", IsFree: true}, {ProviderID: "pa", ModelID: "a1", IsFree: true}, {ProviderID: "pa", ModelID: "a2", IsFree: true},
+			{ProviderID: "pb", ModelID: "b0", IsFree: true},
+			{ProviderID: "pc", ModelID: "c0", IsFree: true},
+		}}
+		fc.Cfg.Providers = []config.ProviderConfig{
+			{ID: "pa", BaseURL: srvA.URL, Enabled: true},
+			{ID: "pb", BaseURL: srvB.URL, Enabled: true},
+			{ID: "pc", BaseURL: srvC.URL, Enabled: true},
+		}
+		fc.Cfg.Fallback.MaxAttempts = 3
+		fc.Cfg.Fallback.MaxModelsPerProvider = 3
+		fc.Cfg.Fallback.MinProviders = minProviders
+		fc.Strategy = listStrategy{
+			{ProviderID: "pa", ModelID: "a0"}, {ProviderID: "pa", ModelID: "a1"}, {ProviderID: "pa", ModelID: "a2"},
+			{ProviderID: "pb", ModelID: "b0"},
+			{ProviderID: "pc", ModelID: "c0"},
+		}
+		fc.Catalog = &catalog.Catalog{Entries: []catalog.CatalogEntry{
+			{ProviderID: "pa", ModelID: "a0", IsFree: true}, {ProviderID: "pa", ModelID: "a1", IsFree: true}, {ProviderID: "pa", ModelID: "a2", IsFree: true},
+			{ProviderID: "pb", ModelID: "b0", IsFree: true},
+			{ProviderID: "pc", ModelID: "c0", IsFree: true},
+		}}
+		return fc.Execute(context.Background(), Request{Messages: []map[string]any{{"role": "user", "content": "hi"}}})
+	}
+
+	// Without the guarantee, provider A's three model failures spend the budget.
+	if resp, err := run(0); err == nil {
+		resp.Close()
+		t.Fatal("min_providers=0: expected the budget to run out on provider A")
+	}
+	// With it, B and C still get their turn and C answers.
+	resp, err := run(3)
+	if err != nil {
+		t.Fatalf("min_providers=3: %v", err)
+	}
+	defer resp.Close()
+	if resp.Provider != "pc" {
+		t.Errorf("answered by %q, want pc", resp.Provider)
+	}
+	if callsA != 3 || callsB != 1 {
+		t.Errorf("calls A=%d B=%d, want 3 and 1", callsA, callsB)
 	}
 }

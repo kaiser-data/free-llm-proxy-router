@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/strategy"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/selector"
 )
 
 func hiReq() Request {
@@ -266,7 +266,7 @@ func TestFallbackChain_OpenRouterSuccessIsCounted(t *testing.T) {
 	defer srv.Close()
 
 	fc, rl, _ := newTestChain(srv.URL, "openrouter", "meta/llama:free")
-	fc.Strategy = listStrategy{strategy.RankedEntry{ProviderID: "openrouter", ModelID: "meta/llama:free"}}
+	fc.Strategy = listStrategy{selector.RankedEntry{ProviderID: "openrouter", ModelID: "meta/llama:free"}}
 	if _, err := fc.Execute(context.Background(), hiReq()); err != nil {
 		t.Fatal(err)
 	}
