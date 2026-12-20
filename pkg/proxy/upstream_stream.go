@@ -210,9 +210,7 @@ func writeUpstreamStream(w http.ResponseWriter, resp *Response) {
 	defer s.Close()
 
 	copyUpstreamHeaders(w.Header(), resp.Header)
-	if resp.UsedModel != "" {
-		w.Header().Set("X-Used-Model", resp.UsedModel)
-	}
+	setRouteHeaders(w.Header(), resp)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -331,4 +329,17 @@ func writeStreamError(w io.Writer, msg string) {
 		"message": msg, "type": "server_error", "code": "stream_interrupted",
 	}})
 	fmt.Fprintf(w, "data: %s\n\n", ev)
+}
+
+// setRouteHeaders tells the client how its request was routed: X-Used-Model
+// names the model that answered, and X-Fallback-Attempts counts the upstream
+// calls it took, set only when the first call did not answer so the common
+// path adds nothing.
+func setRouteHeaders(h http.Header, resp *Response) {
+	if resp.UsedModel != "" {
+		h.Set("X-Used-Model", resp.UsedModel)
+	}
+	if resp.Attempts > 1 {
+		h.Set("X-Fallback-Attempts", strconv.Itoa(resp.Attempts))
+	}
 }

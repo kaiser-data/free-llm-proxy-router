@@ -73,13 +73,20 @@ type Response struct {
 	Body       []byte
 	// UsedModel is the model that actually served the request (from response body).
 	UsedModel string
-	// Truncated marks an empty finish_reason=length reply returned only because
-	// nothing better answered; it must not be cached.
-	Truncated bool
+	// Attempts is the number of upstream calls the chain made for this
+	// request, the answering one included (see X-Fallback-Attempts).
+	Attempts int
 
 	// stream is set when the provider answered with SSE and content is
 	// flowing; Body is then unused and the caller must write or Close it.
 	stream *upstreamStream
+
+	// The bools sit together so they share one 8-byte word: the struct
+	// stays at 80 bytes, one allocation size class, with Attempts added.
+
+	// Truncated marks an empty finish_reason=length reply returned only because
+	// nothing better answered; it must not be cached.
+	Truncated bool
 	// emptyStream: the provider's stream ended without any content.
 	emptyStream bool
 	// bodyChecked/emptyBody: callProvider already parsed a buffered 200
@@ -242,6 +249,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		}
 		switch res.outcome {
 		case outSuccess:
+			res.resp.Attempts = attempts
 			return res.resp, nil
 		case outSkipModel:
 			continue
@@ -278,6 +286,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 			return nil, res.err
 		}
 		if res.outcome == outSuccess {
+			res.resp.Attempts = attempts
 			return res.resp, nil
 		}
 		noteFailure("openrouter", res)
@@ -285,9 +294,11 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 
 	if lastTruncated != nil {
 		lastTruncated.Truncated = true
+		lastTruncated.Attempts = attempts
 		return lastTruncated, nil
 	}
 	if lastRejection != nil && !otherFailures && (!skipped || len(rejectedBy) >= 2) {
+		lastRejection.Attempts = attempts
 		return lastRejection, nil
 	}
 	if filteredOut {
