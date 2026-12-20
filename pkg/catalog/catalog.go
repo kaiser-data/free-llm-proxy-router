@@ -23,10 +23,13 @@ type CatalogEntry struct {
 	// Metadata holds provider-specific fields (e.g. pricing, max_tokens).
 	Metadata map[string]any `json:"metadata,omitempty"`
 
-	// params and caps cache models.ExtractParams(ModelID) and
-	// models.DetectCapabilities(ModelID) once PrecomputeParams ran.
+	// params, caps, lowerID and family cache models.ExtractParams(ModelID),
+	// models.DetectCapabilities(ModelID), the lowercased ID and
+	// models.DetectFamily(ModelID) once PrecomputeParams ran.
 	params    models.ParamScale
 	caps      []models.Capability
+	lowerID   string
+	family    string
 	hasParams bool
 }
 
@@ -50,14 +53,36 @@ func (e *CatalogEntry) Capabilities() []models.Capability {
 	return models.DetectCapabilities(e.ModelID)
 }
 
-// PrecomputeParams parses every entry's parameter size and capabilities once,
-// so ParamScale and Capabilities are field reads. Call it on a slice before
-// sharing it between goroutines.
+// LowerModelID returns ModelID lowercased: precomputed by PrecomputeParams,
+// otherwise lowered on each call.
+func (e *CatalogEntry) LowerModelID() string {
+	if e.hasParams {
+		return e.lowerID
+	}
+	return strings.ToLower(e.ModelID)
+}
+
+// Family returns the family detected from the model ID, or "": precomputed
+// by PrecomputeParams, otherwise detected on each call. The similar strategy
+// needs it for every free entry on every request.
+func (e *CatalogEntry) Family() string {
+	if e.hasParams {
+		return e.family
+	}
+	return models.DetectFamily(e.ModelID)
+}
+
+// PrecomputeParams parses every entry's parameter size, capabilities and
+// family once, so the accessors above are field reads. Call it after
+// models.LoadFamilies and on a slice before sharing it between goroutines.
 func PrecomputeParams(entries []CatalogEntry) {
 	for i := range entries {
-		entries[i].params = models.ExtractParams(entries[i].ModelID)
-		entries[i].caps = models.DetectCapabilities(entries[i].ModelID)
-		entries[i].hasParams = true
+		e := &entries[i]
+		e.params = models.ExtractParams(e.ModelID)
+		e.caps = models.DetectCapabilities(e.ModelID)
+		e.lowerID = strings.ToLower(e.ModelID)
+		e.family = models.DetectFamilyLower(e.lowerID)
+		e.hasParams = true
 	}
 }
 

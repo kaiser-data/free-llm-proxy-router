@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
@@ -50,4 +51,31 @@ func sameCapabilities(a, b []models.Capability) bool {
 		}
 	}
 	return true
+}
+
+// Precomputed lowercased IDs and families equal detecting them on demand.
+func TestPrecomputeParams_FamilyAndLowerID(t *testing.T) {
+	if err := models.LoadFamilies("../../configs/families.yaml"); err != nil {
+		t.Fatalf("LoadFamilies: %v", err)
+	}
+	entries := []CatalogEntry{
+		{ModelID: "meta-llama/Llama-3.1-8B-Instruct"}, {ModelID: "mixtral-8x7b"},
+		{ModelID: "gemini-2.0-flash"}, {ModelID: "no-known-family-xyz"},
+	}
+	PrecomputeParams(entries)
+	sawFamily := false
+	for _, e := range entries { // e is a copy
+		if got, want := e.LowerModelID(), strings.ToLower(e.ModelID); got != want {
+			t.Errorf("%s: LowerModelID %q, want %q", e.ModelID, got, want)
+		}
+		if got, want := e.Family(), models.DetectFamily(e.ModelID); got != want {
+			t.Errorf("%s: Family %q, want %q", e.ModelID, got, want)
+		}
+		if e.Family() != "" {
+			sawFamily = true
+		}
+	}
+	if !sawFamily {
+		t.Fatal("no entry got a family: families.yaml did not load or the IDs match nothing")
+	}
 }
