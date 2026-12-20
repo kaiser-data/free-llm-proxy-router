@@ -837,6 +837,11 @@ func TestFallbackChain_MinProvidersSurvivesAttemptBudget(t *testing.T) {
 	run := func(minProviders int) (*Response, error) {
 		callsA, callsB = 0, 0
 		fc, _, _ := newTestChain(srvA.URL, "pa", "a0")
+		fc.Catalog = &catalog.Catalog{Entries: []catalog.CatalogEntry{
+			{ProviderID: "pa", ModelID: "a0", IsFree: true}, {ProviderID: "pa", ModelID: "a1", IsFree: true}, {ProviderID: "pa", ModelID: "a2", IsFree: true},
+			{ProviderID: "pb", ModelID: "b0", IsFree: true},
+			{ProviderID: "pc", ModelID: "c0", IsFree: true},
+		}}
 		fc.Cfg.Providers = []config.ProviderConfig{
 			{ID: "pa", BaseURL: srvA.URL, Enabled: true},
 			{ID: "pb", BaseURL: srvB.URL, Enabled: true},
@@ -850,6 +855,11 @@ func TestFallbackChain_MinProvidersSurvivesAttemptBudget(t *testing.T) {
 			{ProviderID: "pb", ModelID: "b0"},
 			{ProviderID: "pc", ModelID: "c0"},
 		}
+		fc.Catalog = &catalog.Catalog{Entries: []catalog.CatalogEntry{
+			{ProviderID: "pa", ModelID: "a0", IsFree: true}, {ProviderID: "pa", ModelID: "a1", IsFree: true}, {ProviderID: "pa", ModelID: "a2", IsFree: true},
+			{ProviderID: "pb", ModelID: "b0", IsFree: true},
+			{ProviderID: "pc", ModelID: "c0", IsFree: true},
+		}}
 		return fc.Execute(context.Background(), Request{Messages: []map[string]any{{"role": "user", "content": "hi"}}})
 	}
 

@@ -97,12 +97,10 @@ type Response struct {
 	// body (once, for both UsedModel and emptiness).
 	bodyChecked, emptyBody bool
 
-	// Provider is the provider that served the request; Attempts counts the
-	// upstream calls made and FallbackStep the providers that failed first.
-	// They feed the request metrics.
-	Provider     string
-	Attempts     int
-	FallbackStep int
+		// Provider is the provider that served the request; FallbackStep counts
+		// the providers that failed first. They feed the request metrics.
+		Provider     string
+		FallbackStep int
 }
 
 // isEmpty reports whether a 200 carries no usable completion.
