@@ -150,6 +150,24 @@ func TestFallbackChain_EmptyCompletionTriesNextModel(t *testing.T) {
 	if resp.UsedModel != "solid" {
 		t.Errorf("served by %q, want solid (hollow returned no content)", resp.UsedModel)
 	}
+	if resp.Attempts != 2 {
+		t.Errorf("Attempts = %d, want 2 (hollow, then solid)", resp.Attempts)
+	}
+}
+
+// X-Fallback-Attempts appears only when the first call did not answer, so a
+// first-try answer gets no extra header.
+func TestSetRouteHeaders(t *testing.T) {
+	h := http.Header{}
+	setRouteHeaders(h, &Response{UsedModel: "m", Attempts: 1})
+	if h.Get("X-Used-Model") != "m" || h.Get("X-Fallback-Attempts") != "" {
+		t.Errorf("first-try headers = %v, want only X-Used-Model", h)
+	}
+	h = http.Header{}
+	setRouteHeaders(h, &Response{UsedModel: "m", Attempts: 3})
+	if h.Get("X-Fallback-Attempts") != "3" {
+		t.Errorf("X-Fallback-Attempts = %q, want 3", h.Get("X-Fallback-Attempts"))
+	}
 }
 
 func TestIsEmptyCompletion(t *testing.T) {

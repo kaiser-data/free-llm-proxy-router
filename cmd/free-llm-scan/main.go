@@ -13,6 +13,7 @@ import (
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/scan"
 )
 
@@ -113,7 +114,11 @@ func updateCmd() *cobra.Command {
 				}
 			}
 
-			// Correlate cross-provider families
+			// Correlate cross-provider families. Without the family table
+			// every model falls back to a loose name key.
+			if err := models.LoadFamilies(config.FindDataFile("families.yaml", cfgFile)); err != nil {
+				log.Printf("families.yaml not found or invalid: %v (grouping by model name)", err)
+			}
 			correlated := scan.Correlate(cat.Entries)
 			log.Printf("scan: found %d model families across %d entries", len(correlated), len(cat.Entries))
 

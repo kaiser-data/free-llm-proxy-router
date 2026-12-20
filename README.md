@@ -10,7 +10,7 @@
 [![CI](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kaiser-data/free-llm-proxy-router?color=2f7a4b)](https://github.com/kaiser-data/free-llm-proxy-router/releases/latest)
 [![Go](https://img.shields.io/badge/Go-1.25+-00ADD8?logo=go&logoColor=white)](go.mod)
-[![tests](https://img.shields.io/badge/tests-217%20passing-2f7a4b)](.github/workflows/ci.yml)
+[![tests](https://img.shields.io/badge/tests-221%20passing-2f7a4b)](.github/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [**Free model list**](FREE_MODELS.md) · [Why this one](#why-this-one) · [What's new](#whats-new) · [Install](#install) · [PicoClaw & small boards](#run-it-beside-picoclaw-on-a-10-board) · [Strategies](#pick-a-strategy) · [How it works](#how-it-works) · [Limits](#honest-limits)
@@ -43,13 +43,15 @@ Small enough to live on a $10 board next to your agent, fast enough that you nev
 
 | | |
 |---|---|
-| **One 8.5 MB binary** | Static Go, no runtime, no database. Prebuilt for Linux (amd64, arm64, armv6, armv7, riscv64), macOS and Windows, as archives and `.deb`/`.rpm`/`.apk`. |
+| **One 9 MB binary** | Static Go, no runtime, no database. Prebuilt for Linux (amd64, arm64, armv6, armv7, riscv64), macOS and Windows, as archives and `.deb`/`.rpm`/`.apk`. |
 | **About 12 MB of RAM when idle** | With the full bundled catalog of about 1,150 models loaded. Requests, provider answers and the cache are each capped at 16 MB, so it fits beside an agent on a 512 MB board. |
 | **Under 0.5 ms to route a request** | On one Jetson Orin Nano core with a 3000-model catalog, 25× faster than v0.1.8 ([#42](https://github.com/kaiser-data/free-llm-proxy-router/pull/42), [#111](https://github.com/kaiser-data/free-llm-proxy-router/pull/111)). |
 | **A 429 adds under a millisecond** | The next free model answers and your tool sees a normal `200` ([benchmark](#what-failover-costs-you)). |
 | **437 free models from 15 providers** | Found by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale. |
 | **Official free tiers only** | The API keys providers hand out. No OAuth tricks, no reused consumer sessions, no credit card. |
-| **About 9.6k lines of Go** | Readable in an afternoon. 184 tests, all run under the race detector in CI. |
+| **About 10.5k lines of Go** | Readable in an afternoon. 221 tests, all run under the race detector in CI. |
+
+<sub>Measured on v0.1.20 (18 Dec 2026). Binary sizes are the published release assets: 8.3 MB (riscv64) to 9.4 MB (amd64). Idle RAM on macOS. Routing time on one Jetson Orin Nano core, which is much faster than a Pi Zero. Model counts from the catalog scan of 17 Dec 2026.</sub>
 
 ## The idea
 
@@ -91,18 +93,20 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 | | free-llm-proxy-router | Full AI gateways |
 |---|---|---|
-| Install | one static binary, about 8.5 MB | Node or Python runtime, Docker, often a database |
+| Install | one static binary, about 9 MB | Node or Python runtime, Docker, often a database |
 | Scope | **free tiers only**: official, recharging, no card | paid, free and subscription logins |
 | Terms of service | official API keys only, no OAuth or session reuse | some route through consumer subscriptions |
 | Code you have to trust | about 9.6k lines of Go (tests not counted), readable in an afternoon | very large codebases |
 | Free-model catalog | discovered from the providers' model APIs, [refreshed weekly](FREE_MODELS.md) | curated lists |
 | Runs on | laptop, Raspberry Pi (Zero included), RISC-V boards, NAS, $4 VPS, CI runner | servers |
 
+**OpenRouter is not an alternative but one of the providers.** Its free models are in the catalog, and the proxy uses OpenRouter's own `models[]` fallback and its `openrouter/free` router as the last resort. On its own, OpenRouter's free tier is one daily quota. Here it is one of 15 providers, and a 429 from it moves the request on to Groq, Gemini or Cerebras.
+
 ## What's new
 
 Latest release: [**v0.1.20**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.20) (18 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
 
-- **A quarter smaller: 8.5 MB instead of 11.4 MB** (`darwin/arm64`; 8.3 MB on `linux/arm64`, 8.7 MB on `linux/armv6`). Newer viper, cobra and fsnotify releases dropped most of their dependencies, and the proxy now uses one YAML library instead of two ([#108](https://github.com/kaiser-data/free-llm-proxy-router/pull/108), [#112](https://github.com/kaiser-data/free-llm-proxy-router/pull/112)).
+- **A fifth smaller: 8.9 MB instead of 11.4 MB** (`darwin/arm64`; 8.7 MB on `linux/arm64`, 9.2 MB on `linux/armv6`). Newer viper, cobra and fsnotify releases dropped most of their dependencies, and the proxy now uses one YAML library instead of two ([#108](https://github.com/kaiser-data/free-llm-proxy-router/pull/108), [#112](https://github.com/kaiser-data/free-llm-proxy-router/pull/112)).
 - **Faster routing, same choices.** Ranking no longer copies every catalog entry per request: 530 → 474 µs per request with the default strategy and 716 → 544 µs for `long_context` ranking, on one Jetson Orin Nano core (18 Dec 2026). Every strategy picks the same models in the same order as before ([#111](https://github.com/kaiser-data/free-llm-proxy-router/pull/111)).
 
 In [v0.1.19](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.19) (18 Dec 2026):
@@ -194,7 +198,7 @@ Use `"model": "coding"`, `"speed"` or any other [strategy](#pick-a-strategy) in 
 
 | | Measured |
 |---|---|
-| Binary | about 8.5 MB, static, no runtime (`CGO_ENABLED=0`, release build flags: 8.5 MB on `darwin/arm64`, 8.3 MB on `linux/arm64`, 8.7 MB on `linux/armv6`, 18 Dec 2026; v0.1.19 was 11.1–11.7 MB) |
+| Binary | about 9 MB, static, no runtime (`CGO_ENABLED=0`; v0.1.20 release: 8.9 MB on `darwin/arm64`, 8.7 MB on `linux/arm64`, 9.2 MB on `linux/armv6`, 8.3 MB on `linux/riscv64`; v0.1.19 was 11.1–11.7 MB) |
 | Memory | about 12 MB resident when idle (v0.1.20 on macOS arm64, bundled catalog of 1,150 models loaded; median of 5 runs 10.2 MB, range 9.5–13.6 MB, 18 Dec 2026) |
 | Routing overhead | 0.47 ms and 158 KB per request on one Jetson Orin Nano core, 3000-model catalog, default strategy (`BenchmarkChatCompletions_Buffered`, median of 6 runs, 18 Dec 2026; was 12 ms and 2.5 MB in v0.1.8) |
 | Memory ceiling | requests, provider answers and the response cache are each capped at 16 MB |
@@ -425,6 +429,7 @@ Or let one machine scan on a schedule and every other machine pull the result: s
 | Response header | Means |
 |---|---|
 | `X-Used-Model` | the model that actually answered |
+| `X-Fallback-Attempts` | how many upstream calls it took, the answering one included; only sent when the first call did not answer |
 | `X-Cache: HIT` | served from the short response cache (at most 16 MB): non-streaming requests without tools, with `temperature` 0 or unset and `n` ≤ 1 |
 | `X-Proxy-Exhausted` + `Retry-After` | every free model failed (`503`); retry after that many seconds |
 
@@ -479,7 +484,7 @@ configs/            bundled config and the free-model catalog
 ## Development
 
 ```bash
-go test -race ./...    # 184 tests
+go test -race ./...    # 221 tests
 go vet ./...
 make build
 ```

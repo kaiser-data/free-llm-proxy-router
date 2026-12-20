@@ -32,6 +32,9 @@ func TestFallbackChain_RequestShaped400PassesThroughWithoutCooldown(t *testing.T
 	if err != nil || resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(resp.Body), "context length") {
 		t.Fatalf("want the upstream 400 passed through, got resp=%v err=%v", resp, err)
 	}
+	if resp.Attempts != 1 {
+		t.Errorf("Attempts = %d, want 1", resp.Attempts)
+	}
 	if rl.IsOnCooldown("testprovider/m") {
 		t.Error("a request-shaped 400 cooled the model down for everyone")
 	}
