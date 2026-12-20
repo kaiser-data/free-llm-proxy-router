@@ -606,3 +606,42 @@ func BenchmarkLongContextRank(b *testing.B) {
 		}
 	}
 }
+
+// loadBenchCatalog returns the bundled catalog's free entries, prepared the
+// way the server prepares them before ranking.
+func loadBenchCatalog(b *testing.B) []catalog.CatalogEntry {
+	b.Helper()
+	if err := models.LoadCapabilities("../../configs/capabilities.yaml"); err != nil {
+		b.Fatalf("LoadCapabilities: %v", err)
+	}
+	if err := models.LoadFamilies("../../configs/families.yaml"); err != nil {
+		b.Fatalf("LoadFamilies: %v", err)
+	}
+	cat, err := catalog.Load("../../configs/catalog.json")
+	if err != nil {
+		b.Skipf("bundled catalog not available: %v", err)
+	}
+	free := cat.FreeEntries()
+	if len(free) == 0 {
+		b.Skip("bundled catalog has no free entries")
+	}
+	catalog.PrecomputeParams(free)
+	return free
+}
+
+func benchRank(b *testing.B, s Strategy) {
+	free := loadBenchCatalog(b)
+	req := Request{EstimatedPromptTokens: 4_000, MaxTokens: 4_096}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if r := s.Rank(req, free, nil); len(r) == 0 {
+			b.Fatal("no results")
+		}
+	}
+}
+
+// The proxy ranks with a nil enriched catalog, as these benchmarks do.
+func BenchmarkVolumeRank(b *testing.B)   { benchRank(b, &StrategyVolume{}) }
+func BenchmarkSimilarRank(b *testing.B)  { benchRank(b, &StrategySimilar{TargetFamily: "Llama-3.1"}) }
+func BenchmarkParallelRank(b *testing.B) { benchRank(b, &StrategyParallel{}) }

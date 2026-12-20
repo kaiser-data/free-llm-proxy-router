@@ -17,13 +17,14 @@ type StrategySimilar struct {
 func (s *StrategySimilar) Name() string { return "similar" }
 
 func (s *StrategySimilar) Rank(req Request, entries []catalog.CatalogEntry, enriched *models.EnrichedCatalog) []RankedEntry {
+	targetLower := strings.ToLower(s.TargetFamily) // once per request, not per entry
 	ranked := make([]RankedEntry, 0, len(entries))
 	for i := range entries {
 		e := &entries[i]
 		if !e.IsFree {
 			continue
 		}
-		score := similarScore(e, s.TargetFamily, enriched)
+		score := similarScore(e, s.TargetFamily, targetLower, enriched)
 		ranked = append(ranked, RankedEntry{
 			Entry:      &entries[i],
 			ProviderID: e.ProviderID,
@@ -35,11 +36,12 @@ func (s *StrategySimilar) Rank(req Request, entries []catalog.CatalogEntry, enri
 	return ranked
 }
 
-func similarScore(e *catalog.CatalogEntry, targetFamily string, enriched *models.EnrichedCatalog) float64 {
+// similarScore scores e against targetFamily; targetLower is targetFamily
+// lowercased, passed in so it is lowered once per request.
+func similarScore(e *catalog.CatalogEntry, targetFamily, targetLower string, enriched *models.EnrichedCatalog) float64 {
 	if targetFamily == "" {
 		return 5.0 // no target — neutral rank
 	}
-	lower := strings.ToLower(targetFamily)
 
 	// Check enriched family
 	if enriched != nil {
@@ -56,12 +58,13 @@ func similarScore(e *catalog.CatalogEntry, targetFamily string, enriched *models
 	}
 
 	// Fallback: substring family match in model ID
-	if strings.Contains(strings.ToLower(e.ModelID), lower) {
+	modelLower := strings.ToLower(e.ModelID)
+	if strings.Contains(modelLower, targetLower) {
 		return 1.5
 	}
 
 	// Detected family match
-	detected := models.DetectFamily(e.ModelID)
+	detected := models.DetectFamilyLower(modelLower)
 	if strings.EqualFold(detected, targetFamily) {
 		return 1.2
 	}
