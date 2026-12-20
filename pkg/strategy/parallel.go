@@ -38,9 +38,7 @@ func (s *StrategyParallel) Rank(req Request, entries []catalog.CatalogEntry, enr
 		best[e.ProviderID] = len(ranked)
 		ranked = append(ranked, RankedEntry{Entry: e, ProviderID: e.ProviderID, ModelID: e.ModelID, Score: score})
 	}
-	sort.SliceStable(ranked, func(i, j int) bool {
-		return ranked[i].Score < ranked[j].Score
-	})
+	sort.Stable(byScore(ranked)) // stable: ties keep catalog order
 	fanOut := s.FanOut
 	if fanOut <= 0 {
 		fanOut = 3

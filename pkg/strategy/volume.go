@@ -26,6 +26,7 @@ func (s *StrategyVolume) Rank(req Request, entries []catalog.CatalogEntry, enric
 	if preferred == "" {
 		preferred = "gemini-2.0-flash-lite"
 	}
+	preferred = strings.ToLower(preferred) // once per request, not per entry
 
 	ranked := make([]RankedEntry, 0, len(entries))
 	for i := range entries {
@@ -46,21 +47,22 @@ func (s *StrategyVolume) Rank(req Request, entries []catalog.CatalogEntry, enric
 }
 
 // volumeScore assigns a priority for a volume-maximising strategy.
-// Lower score = higher priority.
+// Lower score = higher priority. geminiPreferred must be lowercase.
 func volumeScore(e *catalog.CatalogEntry, geminiPreferred string) float64 {
-	lower := strings.ToLower(e.ModelID)
 	provLower := strings.ToLower(e.ProviderID)
 
-	// Tier 1: The preferred Gemini model (highest RPD)
-	if provLower == "gemini" && strings.Contains(lower, strings.ToLower(geminiPreferred)) {
-		return 1.0
-	}
-	// Tier 2: Other Gemini Flash models (high RPD)
-	if provLower == "gemini" && strings.Contains(lower, "flash") {
-		return 2.0
-	}
-	// Tier 3: Any Gemini model
 	if provLower == "gemini" {
+		// Only the Gemini tiers read the model ID, so only they lower it.
+		lower := strings.ToLower(e.ModelID)
+		// Tier 1: The preferred Gemini model (highest RPD)
+		if strings.Contains(lower, geminiPreferred) {
+			return 1.0
+		}
+		// Tier 2: Other Gemini Flash models (high RPD)
+		if strings.Contains(lower, "flash") {
+			return 2.0
+		}
+		// Tier 3: Any Gemini model
 		return 3.0
 	}
 	// Tier 4: Groq (fast, good throughput)
