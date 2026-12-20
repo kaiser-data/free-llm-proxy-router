@@ -58,14 +58,12 @@ func similarScore(e *catalog.CatalogEntry, targetFamily, targetLower string, enr
 	}
 
 	// Fallback: substring family match in model ID
-	modelLower := strings.ToLower(e.ModelID)
-	if strings.Contains(modelLower, targetLower) {
+	if strings.Contains(e.LowerModelID(), targetLower) {
 		return 1.5
 	}
 
-	// Detected family match
-	detected := models.DetectFamilyLower(modelLower)
-	if strings.EqualFold(detected, targetFamily) {
+	// Detected family match (cached per entry at catalog load)
+	if strings.EqualFold(e.Family(), targetFamily) {
 		return 1.2
 	}
 
