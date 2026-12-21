@@ -7,7 +7,7 @@
 **One Go binary turns every free LLM tier you have into a single OpenAI-compatible endpoint.**<br>
 **When Groq says 429, your request moves on to Gemini, Cerebras or OpenRouter, and your tool never notices.**
 
-**437 free models, found for you** · **fallback across 15 providers** · **runs on a Pi Zero**
+**426 free models, found for you** · **fallback across 15 providers** · **runs on a Pi Zero**
 
 [![CI](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kaiser-data/free-llm-proxy-router?color=2f7a4b)](https://github.com/kaiser-data/free-llm-proxy-router/releases/latest)
@@ -45,7 +45,7 @@ Other small gateways route to models you list by hand. This one **finds the free
 
 | | |
 |---|---|
-| **437 free models from 15 providers, found for you** | Discovered by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale, no model names to type. |
+| **426 free models from 15 providers, found for you** | Discovered by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale, no model names to type. |
 | **Fallback that reads the error** | A `429` waits out the provider's own reset time, a `404` retires the model for an hour, a bad key tries your next key, an empty reply tries another model. Your tool sees one normal `200` ([full table](#how-it-works)). |
 | **Prebuilt for the boards agents run on** | Pi Zero and Pi 1 (`armv6`), 32-bit Pi OS (`armv7`), RISC-V (`riscv64`), plus arm64, amd64, macOS and Windows, as archives and `.deb`/`.rpm`/`.apk`. One `curl \| sh` picks the right one. |
 | **One 9 MB binary** | Static Go, no runtime, no database. |
@@ -55,7 +55,7 @@ Other small gateways route to models you list by hand. This one **finds the free
 | **Official free tiers only** | The API keys providers hand out. No OAuth tricks, no reused consumer sessions, no credit card. |
 | **About 10.5k lines of Go** | Readable in an afternoon. 222 tests, all run under the race detector in CI. |
 
-<sub>Measured on v0.1.20 (18 Dec 2026). Binary sizes are the published release assets: 8.3 MB (riscv64) to 9.4 MB (amd64). Idle RAM on `linux/arm64` (Jetson Orin Nano, median of 5 runs, 20 Dec 2026). Routing time on one Jetson Orin Nano core, which is much faster than a Pi Zero. Model counts from the catalog scan of 17 Dec 2026.</sub>
+<sub>Measured on v0.1.20 (18 Dec 2026). Binary sizes are the published release assets: 8.3 MB (riscv64) to 9.4 MB (amd64). Idle RAM on `linux/arm64` (Jetson Orin Nano, median of 5 runs, 20 Dec 2026). Routing time on one Jetson Orin Nano core, which is much faster than a Pi Zero. Model counts from the catalog scan of 21 Dec 2026.</sub>
 
 ## The idea
 
@@ -108,7 +108,13 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 ## What's new
 
-Latest release: [**v0.1.20**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.20) (18 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+Latest release: [**v0.1.21**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.21) (21 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+
+- **`similar` ranking about 10× faster:** 2.50 ms → 236 µs per request, 1372 → 3 allocations, on one Jetson Orin Nano core. Model families and lowercased IDs are worked out once when the catalog loads ([#116](https://github.com/kaiser-data/free-llm-proxy-router/pull/116), [#120](https://github.com/kaiser-data/free-llm-proxy-router/pull/120)).
+- **See when a request fell back:** a new `X-Fallback-Attempts` header says how many upstream calls a request needed, when it took more than one ([#118](https://github.com/kaiser-data/free-llm-proxy-router/pull/118)).
+- **Bundled model list of 21 Dec 2026:** 426 free models across 15 providers plus 690 on a free monthly credit.
+
+In [v0.1.20](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.20) (18 Dec 2026):
 
 - **A fifth smaller: 8.9 MB instead of 11.4 MB** (`darwin/arm64`; 8.7 MB on `linux/arm64`, 9.2 MB on `linux/armv6`). Newer viper, cobra and fsnotify releases dropped most of their dependencies, and the proxy now uses one YAML library instead of two ([#108](https://github.com/kaiser-data/free-llm-proxy-router/pull/108), [#112](https://github.com/kaiser-data/free-llm-proxy-router/pull/112)).
 - **Faster routing, same choices.** Ranking no longer copies every catalog entry per request: 530 → 474 µs per request with the default strategy and 716 → 544 µs for `long_context` ranking, on one Jetson Orin Nano core (18 Dec 2026). Every strategy picks the same models in the same order as before ([#111](https://github.com/kaiser-data/free-llm-proxy-router/pull/111)).
@@ -288,7 +294,7 @@ Tool support comes from OpenRouter's own model list, or else from models.dev (fi
 
 ## Providers
 
-One key is enough to start, and every extra key adds capacity. The providers that are on by default serve **about 390 free models** (scan of 17 Dec 2026). [`FREE_MODELS.md`](FREE_MODELS.md), refreshed every Monday, has the current count: about 440 free-tier models in all, plus about 710 that run on a free monthly credit (Vercel AI Gateway, BazaarLink and others); those providers, and a few smaller free ones, ship disabled. **These providers are on by default and stay idle until their key is set:**
+One key is enough to start, and every extra key adds capacity. The providers that are on by default serve **about 380 free models** (scan of 21 Dec 2026). [`FREE_MODELS.md`](FREE_MODELS.md), refreshed every Monday, has the current count: about 430 free-tier models in all, plus about 690 that run on a free monthly credit (Vercel AI Gateway, BazaarLink and others); those providers, and a few smaller free ones, ship disabled. **These providers are on by default and stay idle until their key is set:**
 
 | Provider | Free models (scan of 7 Dec 2026) | Key env var | Get a key |
 |---|---:|---|---|
