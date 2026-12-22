@@ -36,14 +36,15 @@ const unreliableProviderCooldown = 30 * time.Second
 // cools the key slot and tries the provider's next key.
 func classifyFailure(resp *Response) failureVerdict {
 	if resp == nil {
-		// Transport-level failure (timeout, conn refused): not evidence the
-		// whole provider is down — one hung model must not stop the walk.
-		// Cool the model briefly and continue with its siblings; reliability
-		// still records the failure and may short-cool the provider.
+		// The model was asked but never answered (timeout, connection lost):
+		// not evidence the whole provider is down — one hung model must not
+		// stop the walk. Cool the model and continue with its siblings;
+		// reliability still records the failure and may short-cool the
+		// provider. Applied by silentCalls, once the network is known to work.
 		return failureVerdict{
 			outcome: outModelFail, modelCooldown: transportModelCooldown,
 			countFailure: true, coolIfUnreliable: true,
-			reason: fmt.Sprintf("transport error — model cooldown %s, walking on", transportModelCooldown),
+			reason: fmt.Sprintf("gave no answer — model cooldown %s", transportModelCooldown),
 		}
 	}
 	status := resp.StatusCode

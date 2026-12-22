@@ -64,6 +64,9 @@ type Request struct {
 	MaxTokens int              `json:"max_tokens,omitempty"`
 	// Raw holds the original request body for passthrough.
 	Raw map[string]any `json:"-"`
+	// direct holds the calls to a pinned model that got no answer before the
+	// chain took over; nil otherwise.
+	direct *silentCalls
 }
 
 // Response wraps an upstream HTTP response.
@@ -195,6 +198,10 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 	var lastRejection *Response
 	otherFailures, skipped := false, false
 	rejectedBy := map[string]bool{}
+	var silent silentCalls
+	if req.direct != nil {
+		silent = *req.direct
+	}
 	noteFailure := func(providerID string, res attemptResult) {
 		if res.calls == 0 {
 			skipped = true // cooldown, local quota, every key rejected
@@ -211,7 +218,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		if maxAttempts > 0 && attempts >= maxAttempts {
 			break
 		}
-		if failedProviders[r.ProviderID] {
+		if failedProviders[r.ProviderID] || req.direct.includes(r.ProviderID, r.ModelID) {
 			continue
 		}
 		modelID := r.ModelID
@@ -221,7 +228,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 				continue
 			}
 			openRouterTried = true
-			orModels := fc.availableModels("openrouter", ranked)
+			orModels := fc.availableModels("openrouter", ranked, req.direct)
 			if len(orModels) == 0 {
 				continue
 			}
@@ -241,7 +248,9 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 
 		res := fc.attempt(ctx, r.ProviderID, modelID, body, est)
 		attempts += res.calls
+		silent.note(fc, r.ProviderID, modelID, res)
 		if res.err != nil {
+			silent.settle(fc)
 			return nil, res.err // request deadline or client gone
 		}
 		if res.outcome != outSuccess {
@@ -253,6 +262,15 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 			return res.resp, nil
 		case outSkipModel:
 			continue
+		case outUnreachable:
+			// Costs no quota and little time, so it does not use up an
+			// attempt: a network that blocks some providers must still get
+			// to the ones it lets through.
+			if maxAttempts > 0 {
+				maxAttempts++
+			}
+			failedProviders[r.ProviderID] = true
+			continue
 		case outSkipProvider, outProviderFail:
 			failedProviders[r.ProviderID] = true
 			continue
@@ -261,7 +279,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 				lastTruncated = res.resp
 			}
 		}
-		// outModelFail / outEmpty: the provider is fine, try its next model.
+		// outModelFail / outEmpty / outSilent: try the provider's next model.
 		providerTries[r.ProviderID]++
 		if r.ProviderID == "openrouter" || providerTries[r.ProviderID] >= maxPerProvider {
 			failedProviders[r.ProviderID] = true
@@ -282,7 +300,9 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		}
 		res := fc.attempt(ctx, "openrouter", "openrouter/free", body, est)
 		attempts += res.calls
+		silent.note(fc, "openrouter", "openrouter/free", res)
 		if res.err != nil {
+			silent.settle(fc)
 			return nil, res.err
 		}
 		if res.outcome == outSuccess {
@@ -300,6 +320,9 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 	if lastRejection != nil && !otherFailures && (!skipped || len(rejectedBy) >= 2) {
 		lastRejection.Attempts = attempts
 		return lastRejection, nil
+	}
+	if silent.settle(fc) {
+		return nil, errOffline
 	}
 	if filteredOut {
 		return nil, fmt.Errorf("%w (filters: %v)", strategy.ErrNoCandidates, fc.Filters.Names())
@@ -324,11 +347,12 @@ func requireParameters(body map[string]any) {
 	body["provider"] = prov
 }
 
-// availableModels returns a provider's ranked models that are not on cooldown.
-func (fc *FallbackChain) availableModels(providerID string, ranked []strategy.RankedEntry) []string {
+// availableModels returns a provider's ranked models that are not on cooldown,
+// without those the direct route just asked in vain (tried, may be nil).
+func (fc *FallbackChain) availableModels(providerID string, ranked []strategy.RankedEntry, tried *silentCalls) []string {
 	var out []string
 	for _, m := range fc.collectProviderModels(providerID, ranked) {
-		if !fc.RateLimiter.IsOnCooldown(providerID + "/" + m) {
+		if !fc.RateLimiter.IsOnCooldown(providerID+"/"+m) && !tried.includes(providerID, m) {
 			out = append(out, m)
 		}
 	}
@@ -345,6 +369,8 @@ const (
 	outEmpty                       // 200 without content: try another model
 	outModelFail                   // this model failed; the provider's other models may answer
 	outProviderFail                // the provider rejects this request or is unusable: skip it
+	outSilent                      // no HTTP response: who is to blame is settled later (silentCalls)
+	outUnreachable                 // like outSilent, but the provider was never reached: skip it
 )
 
 type attemptResult struct {
@@ -542,7 +568,31 @@ func (fc *FallbackChain) callOnce(ctx context.Context, callCfg config.ProviderCo
 		return attemptResult{resp: resp, outcome: outSuccess, calls: calls}
 	}
 
+	if resp == nil {
+		// The caller's silentCalls decides about penalties: this may be the
+		// model, its provider or our own network.
+		out, reason := outSilent, "no answer — walking on"
+		if connectFailed(err) {
+			out, reason = outUnreachable, "unreachable — skipping provider"
+		}
+		fc.ErrorLog.record(providerID, modelID, nil, err, reason)
+		log.Printf("fallback: %s/%s %s%s", providerID, modelID, reason, upstreamErrSnippet(nil, err))
+		return attemptResult{outcome: out, calls: calls}
+	}
+
 	v := classifyFailure(resp)
+	fc.applyPenalty(providerID, modelID, v)
+	fc.ErrorLog.record(providerID, modelID, resp, err, v.reason)
+	if resp.StatusCode != http.StatusTooManyRequests {
+		// A 429 is logged by cooldown429 once its cooldown is known.
+		log.Printf("fallback: %s/%s %s%s", providerID, modelID, v.reason, upstreamErrSnippet(resp, err))
+	}
+	return attemptResult{resp: resp, outcome: v.outcome, calls: calls}
+}
+
+// applyPenalty cools the model down and counts the failure against its
+// provider, as the verdict says.
+func (fc *FallbackChain) applyPenalty(providerID, modelID string, v failureVerdict) {
 	if v.modelCooldown > 0 {
 		fc.RateLimiter.SetCooldown(providerID+"/"+modelID, time.Now().Add(v.modelCooldown))
 	}
@@ -553,12 +603,6 @@ func (fc *FallbackChain) callOnce(ctx context.Context, callCfg config.ProviderCo
 			log.Printf("fallback: %s reliability below 50%% — short cooldown", providerID)
 		}
 	}
-	fc.ErrorLog.record(providerID, modelID, resp, err, v.reason)
-	if resp == nil || resp.StatusCode != http.StatusTooManyRequests {
-		// A 429 is logged by cooldown429 once its cooldown is known.
-		log.Printf("fallback: %s/%s %s%s", providerID, modelID, v.reason, upstreamErrSnippet(resp, err))
-	}
-	return attemptResult{resp: resp, outcome: v.outcome, calls: calls}
 }
 
 func (fc *FallbackChain) callProvider(ctx context.Context, cfg config.ProviderConfig, body map[string]any) (*Response, error) {
@@ -821,10 +865,15 @@ const (
 	// the OpenRouter free tier rejects more with 400 ("'models' array must
 	// have 3 items or fewer"). Verified 2026-11-20.
 	openRouterModelsArrayLimit = 3
-	// transportModelCooldown cools a model whose request failed at the
-	// transport level (timeout, conn refused) so one hung model costs its
-	// timeout once per window instead of stalling every walk.
+	// transportModelCooldown cools a model that was asked but never answered
+	// (timeout, connection lost), so one hung model costs its timeout once
+	// per window instead of stalling every walk. Not applied when the network
+	// itself looks down (see silentCalls).
 	transportModelCooldown = 5 * time.Minute
+	// unreachableCooldown applies to a provider that cannot be reached while
+	// another one answers. It is short because asking again costs at most
+	// connectTimeout.
+	unreachableCooldown = 30 * time.Second
 	// min429Cooldown floors the 429 cooldown when the provider sent no
 	// retry hint (no Retry-After, no reset header) and the chain had to
 	// guess. The guess is 5s, so a model that had just spent its per-minute

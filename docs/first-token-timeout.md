@@ -34,13 +34,14 @@ request ──► provider accepts (HTTP 200, text/event-stream)
 3. A chunk carrying **reasoning** (`reasoning_content`, as DeepSeek and most OpenAI-compatible hosts send it, or `reasoning`, as OpenRouter does) restarts the timer. A model that is visibly thinking is not stalled.
 4. A role-only chunk, a keep-alive comment or an empty delta does **not** restart it. "Headers plus role chunk, then nothing" is the most common real stall, and the benchmark reproduces exactly that.
 5. The provider's own `timeout` still caps the whole wait before the first token. A model that streams reasoning forever is still dropped at `timeout`.
-6. When the timer fires, the call is cancelled and treated like any transport failure: the model is paused for 5 minutes (`transportModelCooldown`), the provider's reliability score records a failure, and the walk continues with the next candidate. The log line names the cause:
+6. When the timer fires, the call is cancelled and the walk continues with the next candidate. Once another provider answers, the model is paused for 5 minutes (`transportModelCooldown`) and its provider's reliability score records a failure. If no provider can be reached, the network is to blame and nothing is paused. The first log line names the cause:
 
    ```
-   fallback: openrouter/some-model:free transport error — model cooldown 5m0s, walking on (no first token within 10s)
+   fallback: openrouter/some-model:free no answer — walking on (no first token within 10s)
+   fallback: openrouter/some-model:free gave no answer — model cooldown 5m0s
    ```
 
-   With the setting off, the same line ends in `(provider timeout 30s)`.
+   With the setting off, the first line ends in `(provider timeout 30s)`.
 
 ## When it does not apply
 
@@ -154,5 +155,5 @@ Jetson run: 1 Dec 2026, Go 1.26.1, `-test.cpu 1`, `_N=100`, `_CONC=4`, provider 
 ## Ideas not built yet
 
 - **Per-provider override** (`providers[].first_token_timeout`), for example a longer value for a provider that hosts silent-reasoning models.
-- **A shorter pause for this kind of stall.** Today it shares the 5-minute pause with other transport errors. A slow-queue model might deserve less.
+- **A shorter pause for this kind of stall.** Today it shares the 5-minute pause with other calls that get no answer. A slow-queue model might deserve less.
 - **An adaptive value** from each provider's observed time-to-first-token percentiles, so the limit follows the provider instead of a global guess.
