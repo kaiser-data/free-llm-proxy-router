@@ -97,6 +97,9 @@ func TestFreeEntries_SkipsNonChatModels(t *testing.T) {
 		{ProviderID: "unorouter", ModelID: "voyage-code-2:free", IsFree: true},
 		// Api.Airforce (2026-11-22) lists Suno music models in its free tier.
 		{ProviderID: "api-airforce", ModelID: "suno-v5.5", IsFree: true},
+		// Mistral lists its OCR models with the chat models, but chat requests
+		// get 400 "Invalid model" (verified 2026-12-21).
+		{ProviderID: "mistral", ModelID: "mistral-ocr-2512", IsFree: true},
 		{ProviderID: "groq", ModelID: "openai/gpt-oss-120b", IsFree: true},
 	}}
 	got := c.FreeEntries()

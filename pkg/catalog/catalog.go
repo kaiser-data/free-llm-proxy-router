@@ -213,6 +213,8 @@ var nonChatPatterns = []string{
 	"antigravity", // Interactions API only, no chat completions
 	// Music generation (Suno), listed as free models by Api.Airforce
 	"suno",
+	// OCR models need Mistral's OCR endpoint; chat answers 400 "Invalid model"
+	"ocr",
 }
 
 // IsChatModel reports whether a model ID looks like it answers chat requests.
