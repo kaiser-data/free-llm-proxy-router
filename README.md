@@ -110,20 +110,25 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 ## What's new
 
-Latest release: [**v0.1.22**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.22) (22 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+Latest release: [**v0.1.23**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.23) (23 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+
+- **Copes when a free tier disappears.** Mistral's free plan no longer includes API use: every chat request is answered with `402 Payment Required`. The proxy now rests such a key for an hour and tries the next one, or skips the provider. Before, one request could spend up to three attempts on it. If only one model costs money, only that model rests ([#129](https://github.com/kaiser-data/free-llm-proxy-router/pull/129)).
+- **390 free models from 14 providers:** Mistral is no longer listed as free. If you pay for it, its block is still in [`configs/config.example.yaml`](configs/config.example.yaml), commented out.
+
+In [v0.1.22](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.22) (22 Dec 2026):
 
 - **Back at once after a network drop.** When no provider can be reached, the proxy now blames the network and cools nothing down, so the best model answers as soon as the network returns. Before, models tried while offline sat out for five minutes ([#126](https://github.com/kaiser-data/free-llm-proxy-router/pull/126)).
 - **A full answer cache no longer slows the proxy down:** 166 → 2,010 requests per second with 16 clients and 16 KB prompts on a Jetson Orin Nano (four cores). Only a busy, shared proxy fills its cache. Peak memory under that load rose from 69 to 94 MiB; [`GOMEMLIMIT`](#run-it-on-a-10-board) keeps it low ([#127](https://github.com/kaiser-data/free-llm-proxy-router/pull/127)).
 - **420 free models instead of 426:** six Mistral OCR models cannot chat and are filtered out. The start-up log now counts free models and monthly-credit models separately ([#125](https://github.com/kaiser-data/free-llm-proxy-router/pull/125)).
+
+<details>
+<summary>Earlier releases: v0.1.9 to v0.1.21</summary>
 
 In [v0.1.21](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.21) (21 Dec 2026):
 
 - **`similar` ranking about 10× faster:** 2.50 ms → 236 µs per request, 1372 → 3 allocations, on one Jetson Orin Nano core. Model families and lowercased IDs are worked out once when the catalog loads ([#116](https://github.com/kaiser-data/free-llm-proxy-router/pull/116), [#120](https://github.com/kaiser-data/free-llm-proxy-router/pull/120)).
 - **See when a request fell back:** a new `X-Fallback-Attempts` header says how many upstream calls a request needed, when it took more than one ([#118](https://github.com/kaiser-data/free-llm-proxy-router/pull/118)).
 - **Bundled model list of 21 Dec 2026:** 426 free models across 15 providers plus 690 on a free monthly credit.
-
-<details>
-<summary>Earlier releases: v0.1.9 to v0.1.20</summary>
 
 In [v0.1.20](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.20) (18 Dec 2026):
 
