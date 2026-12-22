@@ -82,9 +82,27 @@ func newCatalogSnapshot(cat *catalog.Catalog) *catalogSnapshot {
 // ARM boards this proxy targets.
 var upstreamClient = newUpstreamClient()
 
+// Both notice a network that has gone away, which nothing else reports. Vars
+// so tests can lower them.
+var (
+	// connectTimeout bounds the name lookup and the connection. A provider
+	// that takes longer is treated as unreachable.
+	connectTimeout = 5 * time.Second
+	// deadConnTimeout is how long an open HTTP/2 connection may be silent
+	// before it has to answer a ping, within half that time, or is replaced.
+	// After a change of Wi-Fi the old connections are dead but look open.
+	deadConnTimeout = 10 * time.Second
+)
+
+// upstreamResolver looks up the providers' names; nil is the system's
+// resolver. Tests replace it to stay off the network.
+var upstreamResolver *net.Resolver
+
 func newUpstreamClient() *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.MaxIdleConnsPerHost = 16
+	t.DialContext = (&net.Dialer{Timeout: connectTimeout, KeepAlive: 30 * time.Second, Resolver: upstreamResolver}).DialContext
+	t.HTTP2 = &http.HTTP2Config{SendPingTimeout: deadConnTimeout, PingTimeout: deadConnTimeout / 2}
 	// No Client.Timeout: it would also bound reading the body and cut long
 	// streams. Each call is bounded by the provider timeout (until the first
 	// content chunk) and the request deadline instead.
@@ -463,6 +481,7 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 	}
 
 	found := false
+	var silent silentCalls
 	est := estimateTokens(req.Messages)
 	for _, e := range cat.Entries {
 		if !matchEntry(e, req.Model, targetProvider, targetModel) {
@@ -472,6 +491,7 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 		// Same path as the strategy chain: cooldowns, key slots, quotas,
 		// buildBody (max_tokens_cap, service_tier) and accounting.
 		res := chain.attempt(r.Context(), e.ProviderID, e.ModelID, chain.buildBody(e.ProviderID, raw, e.ModelID), est)
+		silent.note(chain, e.ProviderID, e.ModelID, res)
 		if res.err != nil {
 			break // request deadline or client gone; the chain below answers 503
 		}
@@ -502,6 +522,9 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 	log.Printf("direct route: all providers failed for %q — falling back to strategy chain", req.Model)
 	req.Model = ""
 	raw["model"] = ""
+	if len(silent.calls) > 0 {
+		req.direct = &silentCalls{calls: silent.calls} // the chain settles them
+	}
 	s.executeStrategyChain(w, r, conf, snap, req, raw)
 }
 
@@ -581,10 +604,15 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 		log.Printf("fallback chain exhausted: %v", err)
 		// A retryable error, not a fake completion: SDKs retry 503s and honour
 		// Retry-After, whereas a 200 would be taken as a real answer.
-		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(s.rateLimiter.EarliestRecovery())))
+		recovery := s.rateLimiter.EarliestRecovery()
+		msg := "All free providers are rate-limited or failing. Retry after the Retry-After interval."
+		if errors.Is(err, errOffline) {
+			recovery = time.Time{} // no cooldown says when the network is back
+			msg = "No provider answered and at least one could not be reached. Check the network connection of the machine the proxy runs on."
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(recovery)))
 		w.Header().Set("X-Proxy-Exhausted", "true")
-		writeError(w, http.StatusServiceUnavailable, "server_error", "all_providers_exhausted",
-			"All free providers are rate-limited or failing. Retry after the Retry-After interval.")
+		writeError(w, http.StatusServiceUnavailable, "server_error", "all_providers_exhausted", msg)
 		return
 	}
 
