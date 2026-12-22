@@ -49,6 +49,18 @@ func main() {
 	}
 }
 
+// modelCounts describes entries for the log. Credit-tier models spend a monthly
+// credit, so they are counted apart from the free ones (as in FREE_MODELS.md).
+func modelCounts(entries []catalog.CatalogEntry) string {
+	credit := 0
+	for i := range entries {
+		if entries[i].TierType == "credit" {
+			credit++
+		}
+	}
+	return fmt.Sprintf("%d free model(s), %d on monthly credit", len(entries)-credit, credit)
+}
+
 func runProxy(cmd *cobra.Command, args []string) error {
 	// Load configuration
 	cfg, err := config.Load(cfgFile)
@@ -75,9 +87,9 @@ func runProxy(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("loading catalog: %w", err)
 	}
-	freeCount := len(cat.FreeEntries())
-	log.Printf("catalog: %d free model(s) loaded from %s", freeCount, catPath)
-	if freeCount == 0 {
+	usable := cat.FreeEntries()
+	log.Printf("catalog: %s loaded from %s", modelCounts(usable), catPath)
+	if len(usable) == 0 {
 		log.Printf("warning: catalog is empty — run 'free-llm-scan update' to discover free models")
 	}
 
@@ -178,7 +190,7 @@ func runProxy(cmd *cobra.Command, args []string) error {
 	// Watch catalog file for hot-reload (triggered by git-sync pull or manual update).
 	stopCatalogWatch, err := catalog.Watch(cfg.Catalog.Path, func(newCat *catalog.Catalog) {
 		srv.UpdateCatalog(newCat)
-		log.Printf("catalog: hot-reloaded (%d models)", len(newCat.FreeEntries()))
+		log.Printf("catalog: hot-reloaded (%s)", modelCounts(newCat.FreeEntries()))
 	})
 	if err != nil {
 		log.Printf("catalog watch error (hot-reload disabled): %v", err)

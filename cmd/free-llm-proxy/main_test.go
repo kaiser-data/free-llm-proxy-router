@@ -53,3 +53,16 @@ func TestRescanCatalog_FailedProviderKeepsPreviousEntries(t *testing.T) {
 		t.Errorf("mistral scan failed, its previous entries must be kept: %v", have)
 	}
 }
+
+// Credit-tier models are marked is_free too, but they spend a monthly credit:
+// the startup log must not add them to the free count.
+func TestModelCounts_SeparatesCreditFromFree(t *testing.T) {
+	got := modelCounts([]catalog.CatalogEntry{
+		{ModelID: "a", IsFree: true, TierType: "free"},
+		{ModelID: "b", IsFree: true, TierType: "free"},
+		{ModelID: "c", IsFree: true, TierType: "credit"},
+	})
+	if want := "2 free model(s), 1 on monthly credit"; got != want {
+		t.Errorf("modelCounts = %q, want %q", got, want)
+	}
+}
