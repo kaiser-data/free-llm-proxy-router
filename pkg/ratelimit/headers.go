@@ -74,7 +74,7 @@ type RateLimitInfo struct {
 // Provider: Mistral
 // Docs: https://docs.mistral.ai/api/
 // Last verified: 2026-02-28
-// Free tier: 2 RPM, 500K TPM, workspace-level limits
+// Free tier: none for the API since about Nov 2026; workspace-level limits
 // Auth: Authorization: Bearer (standard)
 // Special headers: Retry-After on 429
 //
