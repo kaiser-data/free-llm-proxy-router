@@ -6,7 +6,8 @@ package scan
 // Provider: Mistral
 // Docs: https://docs.mistral.ai/api/
 // Last verified: 2026-02-28
-// Free tier: 2 RPM, 500K TPM; workspace-level limits
+// Free tier: none for the API since about Nov 2026 (402, code 2314; checked
+// 2026-12-22), although /models still lists every model on an unpaid key
 // Auth: Authorization: Bearer
 //
 // Provider: Cerebras

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -90,6 +91,101 @@ func TestFallbackChain_401OnOneKeyUsesNextKey(t *testing.T) {
 		t.Errorf("second request tried %v, want only the good key", calls)
 	}
 }
+
+// mistralNoBudget402 is Mistral's answer to every chat call on an account
+// without a paid plan (seen 2026-12-22).
+const mistralNoBudget402 = `{"message":"You need a subscription to access this API.","type":"billing_no_api_budget_configured","code":"2314"}`
+
+// An account that cannot pay fails the same way for every model: one call,
+// then the provider rests and the request moves on.
+func TestFallbackChain_AccountWide402SkipsProvider(t *testing.T) {
+	var calls atomic.Int32
+	unpaid := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Error(w, mistralNoBudget402, http.StatusPaymentRequired)
+	}))
+	defer unpaid.Close()
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, okBody) }))
+	defer good.Close()
+
+	fc := twoProviderChain(unpaid.URL, good.URL)
+	fc.Stream = false
+	fc.Strategy = listStrategy{
+		{ProviderID: "alpha", ModelID: "m1"},
+		{ProviderID: "alpha", ModelID: "m2"},
+		{ProviderID: "beta", ModelID: "m"},
+	}
+	for i := 0; i < 2; i++ {
+		resp, err := fc.Execute(context.Background(), hiReq())
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("request %d: beta should answer: resp=%v err=%v", i+1, resp, err)
+		}
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("alpha got %d calls over two requests, want 1", n)
+	}
+	if rate := fc.ReliabilityTracker.SuccessRate("alpha"); rate < 1 {
+		t.Errorf("an unpaid account counted against alpha's reliability (rate %v)", rate)
+	}
+}
+
+// The next key may belong to a paid account: a 402 on key 1 must not hide it.
+func TestFallbackChain_402OnOneKeyUsesNextKey(t *testing.T) {
+	t.Setenv("FLPR_TEST_PAY_KEY", "unpaid")
+	t.Setenv("FLPR_TEST_PAY_KEY_2", "paid")
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Header.Get("Authorization"))
+		if r.Header.Get("Authorization") == "Bearer unpaid" {
+			http.Error(w, mistralNoBudget402, http.StatusPaymentRequired)
+			return
+		}
+		io.WriteString(w, okBody)
+	}))
+	defer srv.Close()
+
+	fc, _, _ := newTestChain(srv.URL, "testprovider", "m")
+	fc.Cfg.Providers[0].APIKeyEnv = "FLPR_TEST_PAY_KEY"
+	if _, err := fc.Execute(context.Background(), hiReq()); err != nil {
+		t.Fatalf("key 2 should have answered: %v (calls %v)", err, calls)
+	}
+	calls = nil
+	if _, err := fc.Execute(context.Background(), hiReq()); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 || calls[0] != "Bearer paid" {
+		t.Errorf("second request tried %v, want only the paid key", calls)
+	}
+}
+
+// A gateway answers 402 for a model that is not free (any more). Its free
+// models must stay usable.
+func TestFallbackChain_402ForOneModelKeepsTheProvider(t *testing.T) {
+	var models []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Model string }
+		json.NewDecoder(r.Body).Decode(&body)
+		models = append(models, body.Model)
+		if body.Model == "paid" {
+			http.Error(w, `{"error":{"message":"Insufficient credits","code":402}}`, http.StatusPaymentRequired)
+			return
+		}
+		io.WriteString(w, okBody)
+	}))
+	defer srv.Close()
+
+	fc, _, _ := newTestChain(srv.URL, "testprovider", "paid")
+	fc.Strategy = listStrategy{{ProviderID: "testprovider", ModelID: "paid"}, {ProviderID: "testprovider", ModelID: "free"}}
+	for i := 0; i < 2; i++ {
+		if _, err := fc.Execute(context.Background(), hiReq()); err != nil {
+			t.Fatalf("request %d: the free model should answer: %v", i+1, err)
+		}
+	}
+	if got := strings.Join(models, ","); got != "paid,free,free" {
+		t.Errorf("models called = %s, want paid,free,free (the paid model rests)", got)
+	}
+}
+
 func TestFallbackChain_5xxCoolsDownModelBriefly(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":{"message":"overloaded"}}`, http.StatusServiceUnavailable)

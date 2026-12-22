@@ -56,6 +56,22 @@ func classifyFailure(resp *Response) failureVerdict {
 			outcome: outProviderFail, countFailure: true, coolIfUnreliable: true,
 			reason: "key rejected — skipping provider",
 		}
+	case isUnpaidAccount(resp):
+		// The account behind the key cannot pay for any model: attempt rests
+		// the key slot and tries the next key, which may belong to a paid
+		// account. The provider itself is healthy: no reliability penalty.
+		return failureVerdict{
+			outcome: outProviderFail,
+			reason:  "account has no paid access (402) — skipping provider",
+		}
+	case status == http.StatusPaymentRequired:
+		// Gateways (OpenRouter and others) answer 402 for a model that is not
+		// free, or not any more, while their free models still work: rest the
+		// model only.
+		return failureVerdict{
+			outcome: outModelFail, modelCooldown: paymentCooldown,
+			reason: fmt.Sprintf("needs payment (402) — model cooldown %s, trying next model", paymentCooldown),
+		}
 	case status == http.StatusForbidden && isConsent403(resp.Body):
 		// Provider: UnoRouter (verified 2026-11-20): a 403 consent_required
 		// means the account has not consented to this model's upstream
@@ -145,6 +161,33 @@ func isKeyRejection(resp *Response) bool {
 	}
 	return resp.StatusCode == http.StatusUnauthorized ||
 		(resp.StatusCode == http.StatusForbidden && !isModeration403(resp.Body) && !isConsent403(resp.Body) && !isUpstreamCredit403(resp.Body))
+}
+
+// unpaidAccount402 are phrases in a 402 body that say the whole account cannot
+// pay, so every model of the provider fails the same way. Any other 402 rests
+// only its model. Keep the list narrow: a missed phrase costs a few wasted
+// calls an hour, a wrong one takes a gateway's free models away for an hour.
+var unpaidAccount402 = []string{
+	// Provider: Mistral (verified 2026-12-22): "You need a subscription to
+	// access this API.", code 2314. Its free plan has no API usage any more.
+	"billing_no_api_budget_configured",
+	// Provider: Hugging Face (wording from user reports, 2025/2026): "You have
+	// exceeded" or "depleted your monthly included credits".
+	"monthly included credits",
+}
+
+// isUnpaidAccount reports whether a 402 is about the account, not one model.
+func isUnpaidAccount(resp *Response) bool {
+	if resp == nil || resp.StatusCode != http.StatusPaymentRequired {
+		return false
+	}
+	b := strings.ToLower(string(resp.Body))
+	for _, p := range unpaidAccount402 {
+		if strings.Contains(b, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // isConsent403 reports whether a 403 asks for the account's consent to an

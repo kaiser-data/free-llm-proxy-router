@@ -241,15 +241,6 @@ providers:
     rate_limit_notes: "4 dimensions: RPM/TPM/RPD/IPM. Per GCP project. RPD resets midnight PT."
     preferred_volume_model: "gemini-3.1-flash-lite"
 
-  - id: mistral
-    name: "Mistral AI"
-    base_url: "https://api.mistral.ai/v1"
-    api_key_env: "MISTRAL_API_KEY"
-    enabled: true
-    priority: 4
-    timeout: "30s"
-    rate_limit_notes: "Workspace-level limits. Phone verification. free-llm.com (Oct 2026): 1 req/s, 500K tokens/min, 1B tokens/month; older docs said 2 RPM. Always read Retry-After header."
-
   - id: cerebras
     name: "Cerebras"
     base_url: "https://api.cerebras.ai/v1"
@@ -651,6 +642,19 @@ providers:
   # NOT ENABLED BY DEFAULT: also listed on free-llm.com, but outside this project's scope
   # ("recharging free tiers, no card, no one-time credits"). Uncomment to use one; they are
   # tier_type "credit", so `economical` ranks them last. Keys: see each provider's console.
+  #
+  # No free API use any more:
+  #
+  #  - id: mistral                # free plan: no API usage since about Nov 2026; every call answers
+  #    name: "Mistral AI"         # 402 (code 2314) until pay-as-you-go is on. Checked 22 Dec 2026:
+  #    # https://docs.mistral.ai/admin/billing-usage/usage-limits.md
+  #    # With a paid account every call costs money, and a scan lists all models as free.
+  #    base_url: "https://api.mistral.ai/v1"
+  #    api_key_env: "MISTRAL_API_KEY"
+  #    enabled: true
+  #    priority: 49
+  #    timeout: "30s"
+  #    tier_type: "credit"
   #
   # One-time trial credits:
   #

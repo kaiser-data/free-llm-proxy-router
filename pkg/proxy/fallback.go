@@ -442,6 +442,14 @@ func (fc *FallbackChain) attempt(ctx context.Context, providerID, modelID string
 			last = res
 			continue
 		}
+		if isUnpaidAccount(res.resp) {
+			// Same for a key whose account cannot pay, but with a longer rest:
+			// only the account's owner can change that.
+			fc.RateLimiter.SetCooldown(authCooldownKey(providerID, slot, len(keys)), time.Now().Add(paymentCooldown))
+			log.Printf("fallback: %s account on key slot %d has no paid access — key cooldown %s", providerID, slot+1, paymentCooldown)
+			last = res
+			continue
+		}
 		if res.outcome != outModelFail || res.resp == nil || res.resp.StatusCode != http.StatusTooManyRequests {
 			return res
 		}
@@ -463,7 +471,7 @@ func (fc *FallbackChain) attempt(ctx context.Context, providerID, modelID string
 }
 
 // allKeysRejected reports whether every key slot of a provider is cooling down
-// after a 401/403, so the provider can be skipped without walking its models.
+// after a 401/403 or an unpaid account's 402, so the provider can be skipped without walking its models.
 func (fc *FallbackChain) allKeysRejected(providerID string, numSlots, numKeys int) bool {
 	for slot := 0; slot < numSlots; slot++ {
 		if !fc.RateLimiter.IsOnCooldown(authCooldownKey(providerID, slot, numKeys)) {
@@ -474,7 +482,7 @@ func (fc *FallbackChain) allKeysRejected(providerID string, numSlots, numKeys in
 }
 
 // authCooldownKey is the cooldown key for a key slot whose key was rejected
-// (401/403). It spans all models. With a single key it is the provider itself,
+// (401/403) or whose account cannot pay (402). It spans all models. With a single key it is the provider itself,
 // so a provider whose only key is bad sits out entirely.
 func authCooldownKey(providerID string, slot, numKeys int) string {
 	if numKeys <= 1 {
@@ -891,6 +899,10 @@ const (
 	badRequestCooldown = time.Hour
 	// authCooldown applies to a key slot (or a single-key provider) after 401/403.
 	authCooldown = 10 * time.Minute
+	// paymentCooldown applies after a 402: to the key slot when the account
+	// cannot pay at all, otherwise to the model. Only the account's owner can
+	// change that, so retrying sooner is pointless.
+	paymentCooldown = time.Hour
 	// consentCooldown applies to a model whose upstream provider awaits the
 	// account's consent (Provider: UnoRouter, 403 consent_required). Consent
 	// is given by a human on the provider's site, so retrying sooner than an

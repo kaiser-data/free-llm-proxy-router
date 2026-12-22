@@ -58,3 +58,31 @@ func TestEnrichCatalog(t *testing.T) {
 		t.Fatalf("enrich calls = %d, want 1", calls)
 	}
 }
+
+// The weekly refresh keeps old entries of providers it did not scan
+// (--keep-unscanned), so a provider dropped from the config would stay in the
+// bundled list, and in the "N free models" headline, for ever.
+func TestBundledCatalogHasOnlyConfiguredProviders(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cfg, err := config.Load("../../configs/config.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load("../../configs/catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	configured := make(map[string]bool)
+	for _, p := range cfg.Providers {
+		configured[p.ID] = true
+	}
+	stale := make(map[string]int)
+	for _, e := range cat.Entries {
+		if !configured[e.ProviderID] {
+			stale[e.ProviderID]++
+		}
+	}
+	if len(stale) > 0 {
+		t.Errorf("catalog.json has models of providers missing in config.example.yaml: %v", stale)
+	}
+}
