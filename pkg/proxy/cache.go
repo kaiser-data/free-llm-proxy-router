@@ -74,12 +74,10 @@ func (c *ResponseCache) Set(reqBody map[string]any, respBody []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.remove(key)
-	if c.bytes+entrySize(e) > c.maxBytes {
-		c.evictLocked(time.Now())
-	}
-	// Still full of live entries: drop arbitrary ones (map order) until the
-	// new entry fits. A cache miss later costs one upstream call; going over
-	// budget could cost the board its memory.
+	// Full: drop arbitrary entries (map order) until the new one fits. A cache
+	// miss later costs one upstream call; going over budget could cost the board
+	// its memory. Do not look for expired entries here: that reads the whole
+	// cache on every insert, and evictLoop clears them every minute anyway.
 	for k := range c.entries {
 		if c.bytes+entrySize(e) <= c.maxBytes {
 			break

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Only requests that ask for a repeatable answer may be served from the
@@ -133,5 +134,37 @@ func TestChatCompletions_OversizedUpstreamBodyIsRejected(t *testing.T) {
 	s.handleChatCompletions(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"auto","messages":[{"role":"user","content":"hi"}]}`)))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status %d, want 503: %.200s", rec.Code, rec.Body)
+	}
+}
+
+// A full cache must not look at every entry on each insert: with ~40,000 small
+// answers that took 2 ms under the lock and cut throughput to a tenth
+// (Jetson Orin Nano, 22 Dec 2026). Measured in full scans, not in seconds, so
+// the test does not depend on the machine.
+func TestResponseCache_InsertIntoFullCacheDoesNotScanIt(t *testing.T) {
+	c := NewResponseCache(300)
+	body := make([]byte, 260)
+	full := cacheMaxBytes / (len(body) + cacheEntryOverhead)
+	for i := 0; i < full; i++ {
+		c.Set(cacheReq(i), body)
+	}
+
+	const scans, inserts = 20, 200
+	start := time.Now()
+	for i := 0; i < scans; i++ {
+		c.evict()
+	}
+	scan := time.Since(start) / scans
+
+	start = time.Now()
+	for i := 0; i < inserts; i++ {
+		c.Set(cacheReq(full+i), body)
+	}
+	if took := time.Since(start); took > 50*scan {
+		t.Errorf("%d inserts into a full cache took %v, about %d full scans; want far fewer than one scan each",
+			inserts, took, took/scan)
+	}
+	if c.Get(cacheReq(full+inserts-1)) == nil {
+		t.Error("the newest answer must be in the cache")
 	}
 }
