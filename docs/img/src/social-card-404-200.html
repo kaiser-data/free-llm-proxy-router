@@ -1,0 +1,53 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- free-llm-proxy-router poster, 1080x1350 (4:5). Render at 2x with headless Chrome.
+     Idea: a Swiss type poster built from the request's own status codes, so "failure absorbed" reads in one second while scrolling.
+     Colour is spent on state only: red = the failed model. Mono only for real model IDs.
+     Data: real request 31 Oct 2026 (README diagram); FREE_MODELS.md header 17 Dec 2026; release assets 18 Dec 2026. -->
+<style>
+  @font-face{font-family:"DIN Condensed";src:local("DIN Condensed Bold"),url("file:///System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf")}
+  html,body{margin:0;width:1080px;height:1350px;background:#f7f6f2}
+  body{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;color:#111;-webkit-font-smoothing:antialiased}
+  .p{position:relative;width:1080px;height:1350px;overflow:hidden}
+  .mono{font-family:Menlo,monospace}
+
+  h1{position:absolute;left:84px;top:78px;margin:0;font-size:82px;line-height:1.0;font-weight:700;letter-spacing:-3px}
+
+  .num{position:absolute;left:72px;font-family:"DIN Condensed";line-height:.8;letter-spacing:-6px}
+  .n404{top:350px;font-size:330px;color:#d23a26}
+  .n200{top:690px;font-size:430px;color:#111}
+  .strike{position:absolute;left:64px;top:448px;width:480px;height:14px;background:#111;transform:rotate(-6deg)}
+
+  .id{position:absolute;left:600px;width:400px}
+  .id .mono{font-size:28px;display:block;margin-bottom:12px}
+  .id span{font-size:27px;line-height:1.35}
+  .i404{top:398px} .i404 .mono{color:#d23a26} .i404 span{color:#555}
+  .i200{top:772px} .i200 .mono{font-weight:700}
+
+  .rule{position:absolute;left:84px;right:84px;top:1130px;height:3px;background:#111}
+  .foot{position:absolute;left:84px;right:84px;top:1156px;display:flex;justify-content:space-between;font-size:24px;line-height:1.45;white-space:nowrap}
+  .foot b{font-weight:700}
+  .foot .r{text-align:right;color:#555}
+</style></head>
+<body><div class="p">
+  <h1>One fails.<br>The next one answers.</h1>
+
+  <svg style="position:absolute;left:0;top:0" width="1080" height="1350" fill="none">
+    <!-- the request's path: down from the failed model, on to the one that answered -->
+    <path d="M585 450 H560 V792 H585" stroke="#111" stroke-width="3"/>
+    <path d="M574 782 L588 792 L574 802" stroke="#111" stroke-width="3" fill="none"/>
+  </svg>
+
+  <div class="num n404">404</div>
+  <div class="strike"></div>
+  <div class="id i404"><span class="mono">groq / kimi-k2</span><span>Model gone.<br>Cooldown 1 h, move on.</span></div>
+
+  <div class="num n200">200</div>
+  <div class="id i200"><span class="mono">groq / gpt-oss-20b</span><span>Answered.<br>Your tool only sees this.</span></div>
+
+  <div class="rule"></div>
+  <div class="foot">
+    <div><b>One real request, 0.45 s.</b><br>31 Oct 2026, one local endpoint</div>
+    <div class="r">437 free models, 15 providers<br>github.com/kaiser-data/free-llm-proxy-router</div>
+  </div>
+</div></body></html>
