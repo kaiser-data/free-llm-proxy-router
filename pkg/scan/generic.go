@@ -43,6 +43,7 @@ package scan
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -57,6 +58,11 @@ import (
 type GenericScanner struct {
 	Client *http.Client
 }
+
+// ErrNoFreeModels is returned when a provider marks every chat model it lists
+// as not free. Unlike an outage or an empty list, this proves that its old
+// entries are wrong.
+var ErrNoFreeModels = errors.New("every listed model is marked as not free")
 
 type genericModelsResponse struct {
 	Object string `json:"object"`
@@ -116,6 +122,7 @@ func (s *GenericScanner) ScanFreeModels(ctx context.Context, cfg config.Provider
 	}
 
 	var entries []catalog.CatalogEntry
+	marked, unmarked := 0, 0 // models with and without the free-detection field
 	for _, raw := range gr.Data {
 		var m typedModel
 		if err := json.Unmarshal(raw, &m); err != nil {
@@ -132,6 +139,11 @@ func (s *GenericScanner) ScanFreeModels(ctx context.Context, cfg config.Provider
 			if err := json.Unmarshal(raw, &rawMap); err != nil {
 				return nil, fmt.Errorf("parsing %s model entry: %w", cfg.ID, err)
 			}
+			if dotPath(rawMap, cfg.Discovery.FreeDetectField) != nil {
+				marked++
+			} else {
+				unmarked++
+			}
 		}
 		if !freeByDiscovery(cfg, m.ID, rawMap) {
 			continue
@@ -145,6 +157,9 @@ func (s *GenericScanner) ScanFreeModels(ctx context.Context, cfg config.Provider
 			DiscoveredAt:   time.Now(),
 			LastVerifiedAt: time.Now(),
 		})
+	}
+	if len(entries) == 0 && marked > 0 && unmarked == 0 {
+		return nil, ErrNoFreeModels
 	}
 	return entries, nil
 }

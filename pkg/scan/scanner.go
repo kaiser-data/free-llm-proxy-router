@@ -3,6 +3,7 @@ package scan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -50,6 +51,11 @@ func (d *Dispatcher) ScanAll(ctx context.Context, providers []config.ProviderCon
 
 		log.Printf("scan: scanning provider %s ...", p.ID)
 		entries, err := scanner.ScanFreeModels(ctx, p)
+		if errors.Is(err, ErrNoFreeModels) {
+			log.Printf("scan: %s → 0 entries (%v)", p.ID, err)
+			cat.NoFreeModels = append(cat.NoFreeModels, p.ID)
+			continue
+		}
 		if err != nil {
 			log.Printf("scan: %s error: %v — continuing", p.ID, err)
 			continue
