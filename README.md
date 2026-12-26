@@ -7,7 +7,7 @@
 **One Go binary turns every free LLM tier you have into a single OpenAI-compatible endpoint.**<br>
 **When Groq says 429, your request moves on to Gemini, Cerebras or OpenRouter, and your tool never notices.**
 
-**390 free models, found for you** · **fallback across 14 providers** · **runs on a Pi Zero**
+**370 free models, found for you** · **fallback across 13 providers** · **runs on a Pi Zero**
 
 [![CI](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kaiser-data/free-llm-proxy-router?color=2f7a4b)](https://github.com/kaiser-data/free-llm-proxy-router/releases/latest)
@@ -45,7 +45,7 @@ Other small gateways route to models you list by hand. This one **finds the free
 
 | | |
 |---|---|
-| **390 free models from 14 providers, found for you** | Discovered by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale, no model names to type. |
+| **370 free models from 13 providers, found for you** | Discovered by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale, no model names to type. |
 | **Fallback that reads the error** | A `429` waits out the provider's own reset time, a `404` retires the model for an hour, a bad key tries your next key, an empty reply tries another model. Your tool sees one normal `200` ([full table](#how-it-works)). |
 | **Prebuilt for the boards agents run on** | Pi Zero and Pi 1 (`armv6`), 32-bit Pi OS (`armv7`), RISC-V (`riscv64`), plus arm64, amd64, macOS and Windows, as archives and `.deb`/`.rpm`/`.apk`. One `curl \| sh` picks the right one. |
 | **One 9 MB binary** | Static Go, no runtime, no database. |
@@ -106,7 +106,7 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 | Free-model catalog | discovered from the providers' model APIs, [refreshed weekly](FREE_MODELS.md) | curated lists |
 | Prebuilt for | Linux (amd64, arm64, armv6 for the Pi Zero, armv7, riscv64), macOS, Windows; benchmarked on a Mac and a Jetson Orin Nano so far | servers |
 
-**OpenRouter is not an alternative but one of the providers.** Its free models are in the catalog, and the proxy uses OpenRouter's own `models[]` fallback and its `openrouter/free` router as the last resort. On its own, OpenRouter's free tier is one daily quota. Here it is one of 14 providers, and a 429 from it moves the request on to Groq, Gemini or Cerebras.
+**OpenRouter is not an alternative but one of the providers.** Its free models are in the catalog, and the proxy uses OpenRouter's own `models[]` fallback and its `openrouter/free` router as the last resort. On its own, OpenRouter's free tier is one daily quota. Here it is one of 13 providers, and a 429 from it moves the request on to Groq, Gemini or Cerebras.
 
 ## What's new
 
@@ -315,7 +315,7 @@ Tool support comes from OpenRouter's own model list, or else from models.dev (fi
 
 ## Providers
 
-One key is enough to start, and every extra key adds capacity. The providers that are on by default serve **about 340 free models** (scan of 21 Dec 2026). [`FREE_MODELS.md`](FREE_MODELS.md), refreshed every Monday, has the current count: about 390 free-tier models in all, plus about 690 that run on a free monthly credit (Vercel AI Gateway, BazaarLink and others); those providers, and a few smaller free ones, ship disabled. **These providers are on by default and stay idle until their key is set:**
+One key is enough to start, and every extra key adds capacity. The providers that are on by default serve **about 320 free models** (scan of 21 Dec 2026, corrected 26 Dec). [`FREE_MODELS.md`](FREE_MODELS.md), refreshed every Monday, has the current count: about 370 free-tier models in all, plus about 690 that run on a free monthly credit (Vercel AI Gateway, BazaarLink and others); those providers, and a few smaller free ones, ship disabled. **These providers are on by default and stay idle until their key is set:**
 
 | Provider | Free models (scan of 7 Dec 2026) | Key env var | Get a key |
 |---|---:|---|---|

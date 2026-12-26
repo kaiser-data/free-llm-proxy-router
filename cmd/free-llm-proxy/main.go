@@ -267,7 +267,7 @@ func runProxy(cmd *cobra.Command, args []string) error {
 // rescanCatalog runs a full scan and saves it to path. A provider whose scan
 // fails or returns nothing keeps its previous entries: the scanner loop pushes
 // this file to every replica, so one flaky provider must not wipe its models
-// fleet-wide.
+// fleet-wide. Only a provider that marks all its models as not free loses them.
 func rescanCatalog(ctx context.Context, providers []config.ProviderConfig, path string) error {
 	existing, _ := catalog.Load(path)
 	newCat, err := scan.NewDispatcher().ScanAll(ctx, providers)

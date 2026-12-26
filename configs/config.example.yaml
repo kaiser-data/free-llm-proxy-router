@@ -441,7 +441,7 @@ providers:
     timeout: "30s"
     tier_type: "free"
     # Scan: mixed. The listing marks each model "tier": "free" or "paid" (26 free of
-    # 783 on 2026-11-22); only the free tier is cataloged.
+    # 783 on 2026-11-22, 0 of 663 on 2026-12-26); only the free tier is cataloged.
     discovery:
       models_endpoint: "/models"
       free_detect_field: "tier"
