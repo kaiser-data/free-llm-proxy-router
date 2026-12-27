@@ -481,7 +481,7 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 		ErrorLog:           conf.errorLog,
 	}
 
-	found, called := false, false
+	found, calls := false, 0
 	var silent silentCalls
 	est := estimateTokens(req.Messages)
 	for _, e := range cat.Entries {
@@ -493,12 +493,13 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 		// buildBody (max_tokens_cap, service_tier) and accounting.
 		res := chain.attempt(r.Context(), e.ProviderID, e.ModelID, chain.buildBody(e.ProviderID, raw, e.ModelID), est)
 		silent.note(chain, e.ProviderID, e.ModelID, res)
-		called = called || res.calls > 0
+		calls += res.calls
 		if res.err != nil {
 			break // request deadline or client gone; the chain below answers 503
 		}
 		if res.outcome == outSuccess {
 			resp := res.resp
+			resp.Attempts = calls
 			if resp.stream != nil {
 				writeUpstreamStream(w, resp)
 				return
@@ -523,13 +524,14 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 		return
 	}
 	// Model found but no direct attempt answered — fall back to strategy chain.
-	if called {
+	if calls > 0 {
 		log.Printf("direct route: all providers failed for %q — falling back to strategy chain", req.Model)
 	} else {
 		log.Printf("direct route: %q is resting or has no API key — using strategy chain", req.Model)
 	}
 	req.Model = ""
 	raw["model"] = ""
+	req.directCalls = calls
 	if len(silent.calls) > 0 {
 		req.direct = &silentCalls{calls: silent.calls} // the chain settles them
 	}
@@ -624,6 +626,7 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 		return
 	}
 
+	resp.Attempts += req.directCalls
 	if resp.stream != nil {
 		writeUpstreamStream(w, resp)
 		return

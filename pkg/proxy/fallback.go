@@ -67,6 +67,9 @@ type Request struct {
 	// direct holds the calls to a pinned model that got no answer before the
 	// chain took over; nil otherwise.
 	direct *silentCalls
+	// directCalls is how many calls the direct route made before the chain
+	// took over. They count for X-Fallback-Attempts, not for max_attempts.
+	directCalls int
 }
 
 // Response wraps an upstream HTTP response.
