@@ -12,7 +12,7 @@
 [![CI](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kaiser-data/free-llm-proxy-router?color=2f7a4b)](https://github.com/kaiser-data/free-llm-proxy-router/releases/latest)
 [![Go](https://img.shields.io/badge/Go-1.25+-00ADD8?logo=go&logoColor=white)](go.mod)
-[![tests](https://img.shields.io/badge/tests-235%20passing-2f7a4b)](.github/workflows/ci.yml)
+[![tests](https://img.shields.io/badge/tests-241%20passing-2f7a4b)](.github/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [**Free model list**](FREE_MODELS.md) · [Why this one](#why-this-one) · [What's new](#whats-new) · [Install](#install) · [Small boards](#run-it-on-a-10-board) · [Strategies](#pick-a-strategy) · [How it works](#how-it-works) · [Limits](#honest-limits)
@@ -53,7 +53,7 @@ Other small gateways route to models you list by hand. This one **finds the free
 | **Under 0.5 ms to route a request** | On one Jetson Orin Nano core with a 3000-model catalog, 25× faster than v0.1.8 ([#42](https://github.com/kaiser-data/free-llm-proxy-router/pull/42), [#111](https://github.com/kaiser-data/free-llm-proxy-router/pull/111)). |
 | **A 429 adds under a millisecond** | The next free model answers and your tool sees a normal `200` ([benchmark](#what-failover-costs-you)). |
 | **Official free tiers only** | The API keys providers hand out. No OAuth tricks, no reused consumer sessions, no credit card. |
-| **About 10.7k lines of Go** | Readable in an afternoon. 235 tests, all run under the race detector in CI. |
+| **About 10.7k lines of Go** | Readable in an afternoon. 241 tests, all run under the race detector in CI. |
 
 <sub>Measured on v0.1.20 (18 Dec 2026). Binary sizes are the published release assets: 8.3 MB (riscv64) to 9.4 MB (amd64). Idle RAM on `linux/arm64` (Jetson Orin Nano, median of 5 runs, 20 Dec 2026). Routing time on one Jetson Orin Nano core, which is much faster than a Pi Zero. Model counts from the catalog scan of 21 Dec 2026.</sub>
 
@@ -104,7 +104,7 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 | Terms of service | official API keys only, no OAuth or session reuse | some route through consumer subscriptions |
 | Code you have to trust | about 10.7k lines of Go (tests not counted), readable in an afternoon | very large codebases |
 | Free-model catalog | discovered from the providers' model APIs, [refreshed weekly](FREE_MODELS.md) | curated lists |
-| Prebuilt for | Linux (amd64, arm64, armv6 for the Pi Zero, armv7, riscv64), macOS, Windows; benchmarked on a Mac and a Jetson Orin Nano so far | servers |
+| Prebuilt for | Linux (amd64, arm64, armv6 for the Pi Zero, armv7, riscv64), macOS, Windows; benchmarked on a Mac, a Jetson Orin Nano and a Pi Zero 2 W so far | servers |
 
 **OpenRouter is not an alternative but one of the providers.** Its free models are in the catalog, and the proxy uses OpenRouter's own `models[]` fallback and its `openrouter/free` router as the last resort. On its own, OpenRouter's free tier is one daily quota. Here it is one of 13 providers, and a 429 from it moves the request on to Groq, Gemini or Cerebras.
 
@@ -463,16 +463,18 @@ configs/            bundled config and the free-model catalog
 ## Development
 
 ```bash
-go test -race ./...    # 235 tests
+go test -race ./...    # 241 tests
 go vet ./...
 make build
 ```
 
-**Next:** ranking only the top candidates instead of the whole catalog · benchmarks on a Pi Zero and a RISC-V board ([how to run them](docs/first-token-timeout.md#on-real-small-boards); results welcome).
+**Next:** ranking only the top candidates instead of the whole catalog · first-token benchmarks on a Pi Zero and a RISC-V board ([how to run them](docs/first-token-timeout.md#on-real-small-boards); results welcome).
 
 ## Built with it
 
 Running this behind an agent, a bot, a home-lab service or a board in a drawer? **Show it.** Open a [showcase issue](https://github.com/kaiser-data/free-llm-proxy-router/issues/new?template=showcase.yml) with what you built, the board or machine it runs on, and which strategy you use. Projects that people share land in this list, and real setups decide what gets built next.
+
+- **[ZeroClaw on a Raspberry Pi Zero 2 W](https://github.com/kaiser-data/zeroclaw-pizero-setup)** (our own setup): the [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw) agent and this proxy share one 512 MB board and answer on Telegram, strategy `auto`. Together they used about 50 MiB while chatting, and at least 264 MiB stayed available. When we made the first provider answer `429`, the agent still had its reply 1.6 s after it started.<br><sub>Proxy v0.1.21, ZeroClaw 0.9.1, chats from the command line, one run each, 21 Dec 2026.</sub>
 
 ## Contributors
 
@@ -485,12 +487,14 @@ Thank you to everyone who has helped make this better. Every report, review and 
   - OpenRouter's daily-quota handling ([#58](https://github.com/kaiser-data/free-llm-proxy-router/pull/58) → [#72](https://github.com/kaiser-data/free-llm-proxy-router/pull/72)) and a 30 s floor for hint-less 429s ([#59](https://github.com/kaiser-data/free-llm-proxy-router/pull/59) → [#71](https://github.com/kaiser-data/free-llm-proxy-router/pull/71));
   - `PROXY_AUTH_TOKEN` ([#31](https://github.com/kaiser-data/free-llm-proxy-router/pull/31)) and shorter cooldowns after a daily reset ([#32](https://github.com/kaiser-data/free-llm-proxy-router/pull/32));
   - a private request body for every provider attempt ([#25](https://github.com/kaiser-data/free-llm-proxy-router/pull/25)) and `max_completion_tokens` handling ([#18](https://github.com/kaiser-data/free-llm-proxy-router/pull/18));
-  - Gemini thought signatures for multi-turn tool calls ([#30](https://github.com/kaiser-data/free-llm-proxy-router/pull/30)) and a tighter OpenRouter fallback ([#33](https://github.com/kaiser-data/free-llm-proxy-router/pull/33)).
+  - Gemini thought signatures for multi-turn tool calls ([#30](https://github.com/kaiser-data/free-llm-proxy-router/pull/30)) and a tighter OpenRouter fallback ([#33](https://github.com/kaiser-data/free-llm-proxy-router/pull/33));
+  - `long_context` ranking by prompt and reply fit ([#53](https://github.com/kaiser-data/free-llm-proxy-router/pull/53)).
 - [@BenediktChlopik](https://github.com/BenediktChlopik):
   - config in the XDG directory, with a fallback to the old one ([#50](https://github.com/kaiser-data/free-llm-proxy-router/pull/50) → [#82](https://github.com/kaiser-data/free-llm-proxy-router/pull/82));
   - DNS pre-resolution for provider hosts on start and reload ([#55](https://github.com/kaiser-data/free-llm-proxy-router/pull/55) → [#74](https://github.com/kaiser-data/free-llm-proxy-router/pull/74));
   - **model filters** for context fit and tool calling ([#26](https://github.com/kaiser-data/free-llm-proxy-router/pull/26), merged in [#38](https://github.com/kaiser-data/free-llm-proxy-router/pull/38)), which started with their request for intelligent model routing ([#13](https://github.com/kaiser-data/free-llm-proxy-router/issues/13));
   - empty-completion detection, so a `200` with no content is never passed off as an answer ([#14](https://github.com/kaiser-data/free-llm-proxy-router/issues/14), [#16](https://github.com/kaiser-data/free-llm-proxy-router/pull/16), [#17](https://github.com/kaiser-data/free-llm-proxy-router/pull/17));
+  - `fallback.max_attempts: 0` to try every model ([#51](https://github.com/kaiser-data/free-llm-proxy-router/pull/51) → [#65](https://github.com/kaiser-data/free-llm-proxy-router/pull/65)) and the fix for empty keys in `.env` files ([#104](https://github.com/kaiser-data/free-llm-proxy-router/pull/104));
   - new free providers ([#12](https://github.com/kaiser-data/free-llm-proxy-router/pull/12), [#15](https://github.com/kaiser-data/free-llm-proxy-router/pull/15));
   - the bug reports and requests behind the Groq replay fix ([#92](https://github.com/kaiser-data/free-llm-proxy-router/pull/92)), the error log ([#94](https://github.com/kaiser-data/free-llm-proxy-router/pull/94)) and tool support from models.dev with built-in fit checks ([#95](https://github.com/kaiser-data/free-llm-proxy-router/pull/95), [#96](https://github.com/kaiser-data/free-llm-proxy-router/pull/96)), in [#54](https://github.com/kaiser-data/free-llm-proxy-router/issues/54) and [#56](https://github.com/kaiser-data/free-llm-proxy-router/issues/56);
   - answering other users in the issue tracker ([#1](https://github.com/kaiser-data/free-llm-proxy-router/issues/1)).
