@@ -101,6 +101,14 @@ func classifyFailure(resp *Response) failureVerdict {
 			outcome: outModelFail, modelCooldown: badRequestCooldown,
 			reason: fmt.Sprintf("unusable (400) — model cooldown %s, trying next model", badRequestCooldown),
 		}
+	case status == http.StatusBadRequest && isTooLong400(resp.Body):
+		// The prompt does not fit this model; the provider's larger models
+		// may take it (execute picks them). No cooldown: shorter prompts
+		// still work.
+		return failureVerdict{
+			outcome: outModelFail,
+			reason:  "prompt too long (400) — trying a larger model",
+		}
 	case isRequestRejection(resp):
 		// The provider rejects this request's shape, size or content (a
 		// moderation 403); its other models most likely will too, so skip the
@@ -243,6 +251,16 @@ func isModelSpecific400(body []byte) bool {
 		}
 	}
 	return false
+}
+
+// isTooLong400 reports whether a 400 says the prompt does not fit the model's
+// context window: "maximum context length is 8192 tokens", the error code
+// context_length_exceeded, or Gemini's "exceeds the maximum number of tokens".
+// A wrong match costs at most a few calls to the provider's larger models.
+func isTooLong400(body []byte) bool {
+	b := strings.ToLower(string(body))
+	return strings.Contains(b, "context length") || strings.Contains(b, "context_length") ||
+		strings.Contains(b, "exceeds the maximum number of tokens")
 }
 
 // isZeroQuota reports whether a 429 body says the quota for this model is zero

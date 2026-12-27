@@ -829,6 +829,7 @@ func TestFallbackChain_OpenRouterLastResortAfterModelFailure(t *testing.T) {
 		{"404", 404, `{"error":{"message":"No endpoints found"}}`, "a:free,openrouter/free"},
 		{"upstream 429", 429, `{"error":{"message":"Provider returned error"}}`, "a:free,openrouter/free"},
 		{"empty answer", 200, `{"model":"a:free","choices":[{"message":{"content":""},"finish_reason":"stop"}]}`, "a:free,openrouter/free"},
+		{"prompt too long", 400, `{"error":{"message":"This endpoint's maximum context length is 8192 tokens"}}`, "a:free,openrouter/free"},
 		{"key rejected", 401, `{"error":{"message":"No auth credentials found"}}`, "a:free"},
 	}
 	for _, c := range cases {
@@ -885,5 +886,71 @@ func TestFallbackChain_ParallelSkipsProvidersWithoutKey(t *testing.T) {
 	resp, err := fc.Execute(context.Background(), hiReq())
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("resp %+v, err %v; nvidia-nim has a key and answers", resp, err)
+	}
+}
+
+// "Prompt too long" is about one model's window. The provider's next model is
+// worth a call only if its window is known to be larger; otherwise the
+// attempts go to the other providers.
+func TestFallbackChain_PromptTooLongTriesLargerModel(t *testing.T) {
+	type model struct {
+		id     string
+		window int
+	}
+	cases := []struct {
+		name   string
+		models []model // provider alpha, in ranked order
+		fits   string  // the model of alpha that answers
+		want   string
+	}{
+		{"larger model answers", []model{{"small", 8192}, {"large", 131072}}, "large", "small,large"},
+		{"same and unknown windows are skipped", []model{{"small", 8192}, {"twin", 8192}, {"unknown", 0}}, "", "small,beta"},
+		{"smaller ones on the way are skipped", []model{{"mid", 32768}, {"small", 8192}, {"large", 131072}}, "large", "mid,large"},
+		{"known window after an unknown one", []model{{"unknown", 0}, {"large", 131072}}, "large", "unknown,large"},
+		{"each rejection raises the bar", []model{{"a", 8192}, {"b", 32768}, {"c", 32768}, {"d", 8192}}, "", "a,b,beta"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var asked []string
+			alpha := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				json.NewDecoder(r.Body).Decode(&body)
+				m, _ := body["model"].(string)
+				asked = append(asked, m)
+				if m == c.fits {
+					io.WriteString(w, okBody)
+					return
+				}
+				http.Error(w, `{"error":{"code":"context_length_exceeded"}}`, http.StatusBadRequest)
+			}))
+			defer alpha.Close()
+			beta := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				asked = append(asked, "beta")
+				io.WriteString(w, okBody)
+			}))
+			defer beta.Close()
+
+			fc := twoProviderChain(alpha.URL, beta.URL)
+			fc.Stream = false
+			var ranked listStrategy
+			for _, m := range c.models {
+				ranked = append(ranked, strategy.RankedEntry{ProviderID: "alpha", ModelID: m.id,
+					Entry: &catalog.CatalogEntry{ProviderID: "alpha", ModelID: m.id, ContextWindow: m.window}})
+			}
+			fc.Strategy = append(ranked, strategy.RankedEntry{ProviderID: "beta", ModelID: "beta"})
+
+			resp, err := fc.Execute(context.Background(), hiReq())
+			if err != nil || resp.StatusCode != 200 {
+				t.Fatalf("resp %+v, err %v", resp, err)
+			}
+			if got := strings.Join(asked, ","); got != c.want {
+				t.Errorf("asked %s, want %s", got, c.want)
+			}
+			for _, m := range c.models {
+				if fc.RateLimiter.IsOnCooldown("alpha/" + m.id) {
+					t.Errorf("alpha/%s rests although only this prompt was too long", m.id)
+				}
+			}
+		})
 	}
 }
