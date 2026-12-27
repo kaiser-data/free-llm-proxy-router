@@ -66,7 +66,7 @@ func main() {
 
 // updateCmd scans all enabled providers and writes catalog.json.
 func updateCmd() *cobra.Command {
-	var keepUnscanned, allProviders, noEnrich bool
+	var allProviders, noEnrich bool
 	cmd := &cobra.Command{
 		Use:   "update",
 		Short: "Scan all enabled providers and update catalog.json",
@@ -76,8 +76,10 @@ func updateCmd() *cobra.Command {
 				return err
 			}
 
-			// Load existing catalog to preserve blocklist across scans.
-			existing, _ := catalog.Load(cfg.Catalog.Path)
+			// The catalog in use until now: the bundled one before the first
+			// update. Its blocklist and the entries of providers that return
+			// nothing are carried over.
+			existing, _ := loadCatalogForRead(cfg)
 
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
@@ -108,10 +110,8 @@ func updateCmd() *cobra.Command {
 			}
 			cat.FilterBlocklisted()
 
-			if keepUnscanned {
-				if kept := cat.KeepUnscanned(existing); len(kept) > 0 {
-					log.Printf("scan: no results from %v — kept their previous entries", kept)
-				}
+			if kept := cat.KeepUnscanned(existing); len(kept) > 0 {
+				log.Printf("scan: no results from %v — kept their previous entries", kept)
 			}
 
 			// Correlate cross-provider families. Without the family table
@@ -135,8 +135,9 @@ func updateCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&keepUnscanned, "keep-unscanned", false,
-		"keep previous entries for providers that returned nothing (missing key, outage)")
+	// Always on since v0.1.24; accepted so that existing scripts keep working.
+	cmd.Flags().Bool("keep-unscanned", true, "no effect: previous entries are always kept")
+	_ = cmd.Flags().MarkHidden("keep-unscanned")
 	cmd.Flags().BoolVar(&allProviders, "all-providers", false,
 		"also scan providers disabled in the config (some catalogs need no API key)")
 	cmd.Flags().BoolVar(&noEnrich, "no-enrich", false,

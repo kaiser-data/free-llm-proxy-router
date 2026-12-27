@@ -263,7 +263,7 @@ func runProxy(cmd *cobra.Command, args []string) error {
 // this file to every replica, so one flaky provider must not wipe its models
 // fleet-wide. Only a provider that marks all its models as not free loses them.
 func rescanCatalog(ctx context.Context, providers []config.ProviderConfig, path string) error {
-	existing, _ := catalog.Load(path)
+	existing, _ := catalog.Load(config.CatalogReadPath(path, cfgFile))
 	newCat, err := scan.NewDispatcher().ScanAll(ctx, providers)
 	if err != nil {
 		return err

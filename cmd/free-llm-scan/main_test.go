@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -84,5 +87,84 @@ func TestBundledCatalogHasOnlyConfiguredProviders(t *testing.T) {
 	}
 	if len(stale) > 0 {
 		t.Errorf("catalog.json has models of providers missing in config.example.yaml: %v", stale)
+	}
+}
+
+// runUpdate runs `free-llm-scan update` with one provider, alpha, whose model
+// API is handled by h. own and bundled are the catalogs on disk before (nil:
+// no such file). It returns the catalog the command wrote.
+func runUpdate(t *testing.T, h http.HandlerFunc, own, bundled []catalog.CatalogEntry, args ...string) []catalog.CatalogEntry {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	path := filepath.Join(dir, "own", "catalog.json")
+	for p, entries := range map[string][]catalog.CatalogEntry{path: own, filepath.Join(dir, "catalog.json"): bundled} {
+		if entries == nil {
+			continue
+		}
+		if err := catalog.Save(&catalog.Catalog{Version: 1, Entries: entries}, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	origCfg, origPath := cfgFile, catalogPath
+	t.Cleanup(func() { cfgFile, catalogPath = origCfg, origPath })
+	cfgFile, catalogPath = filepath.Join(dir, "config.yaml"), ""
+	yaml := "catalog:\n  path: " + path + "\nproviders:\n  - id: alpha\n    base_url: " + srv.URL + "\n    enabled: true\n"
+	if err := os.WriteFile(cfgFile, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := updateCmd()
+	cmd.SetArgs(args)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cat.Entries
+}
+
+func modelIDs(entries []catalog.CatalogEntry) string {
+	var ids []string
+	for _, e := range entries {
+		ids = append(ids, e.ProviderID+"/"+e.ModelID)
+	}
+	return strings.Join(ids, ",")
+}
+
+// A plain `free-llm-scan update`, as the README shows it, must not delete the
+// models of a provider that is down.
+func TestUpdate_ProviderDownKeepsItsModels(t *testing.T) {
+	down := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }
+	up := func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"data":[{"id":"new"}]}`)) }
+	list := []catalog.CatalogEntry{
+		{ProviderID: "alpha", ModelID: "old-1", IsFree: true},
+		{ProviderID: "alpha", ModelID: "old-2", IsFree: true},
+	}
+	cases := []struct {
+		name         string
+		api          http.HandlerFunc
+		own, bundled []catalog.CatalogEntry
+		args         []string
+		want         string
+	}{
+		{"provider down", down, list, nil, nil, "alpha/old-1,alpha/old-2"},
+		{"provider down, old flag still accepted", down, list, nil, []string{"--keep-unscanned"}, "alpha/old-1,alpha/old-2"},
+		{"provider down on the first update: bundled list", down, nil, list, nil, "alpha/old-1,alpha/old-2"},
+		{"own list wins over the bundled one", down, list[:1], list, nil, "alpha/old-1"},
+		{"provider up replaces its models", up, list, nil, nil, "alpha/new"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := runUpdate(t, c.api, c.own, c.bundled, append(c.args, "--no-enrich")...)
+			if ids := modelIDs(got); ids != c.want {
+				t.Errorf("catalog after update = %q, want %q", ids, c.want)
+			}
+		})
 	}
 }

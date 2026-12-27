@@ -393,6 +393,8 @@ proxy:
 ./bin/free-llm-scan export-md     # render it as a Markdown list
 ```
 
+A provider that returns nothing (down, missing key) keeps its previous models.
+
 Context windows missing from a provider's own listing (ModelScope, …) are filled from [models.dev](https://models.dev) on every `update` — the smallest window on file wins when providers disagree (router models named `auto` or `free` only take their own provider's window), and models models.dev doesn't list stay at 0. The same lookup records tool-calling and image-input support in each model's metadata (`tool_call`, `vision`): the model's own provider block wins, otherwise only a value every provider agrees on is used, and OpenRouter's own `supported_parameters` is never overridden. Pass `--no-enrich` to skip the lookup (offline scans).
 
 Or let one machine scan on a schedule and every other machine pull the result: see `catalog.git_sync` in the config. Before enabling a gateway that also sells paid models, check that its config entry sets `free_markers` or `free_detect_field` (see [Providers](#providers)); without one, the scan catalogs every model it lists.
