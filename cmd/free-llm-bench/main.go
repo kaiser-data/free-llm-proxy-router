@@ -54,7 +54,7 @@ func runBench(cmd *cobra.Command, args []string) error {
 	relTracker := reliability.New()
 	reliability.Load(relTracker, config.StateFilePath("reliability.json"))
 	rateLimiter := ratelimit.NewGlobalTracker()
-	stratReg := strategy.NewRegistry(relTracker, rateLimiter, "", "gemini-2.0-flash-lite", 3, 5, strategy.LongContextOptions{})
+	stratReg := strategy.NewRegistry(relTracker, rateLimiter, "", "gemini-2.0-flash-lite", 5, strategy.LongContextOptions{})
 
 	var strategies []strategy.Strategy
 	for _, name := range stratReg.Names() {

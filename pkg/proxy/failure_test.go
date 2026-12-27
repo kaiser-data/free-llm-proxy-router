@@ -237,7 +237,7 @@ func TestServer_ShutdownDrainsInFlightRequests(t *testing.T) {
 	cfg.Proxy.Strategy, cfg.Proxy.Host, cfg.Proxy.Port = "adaptive", "127.0.0.1", port
 	cat := &catalog.Catalog{Entries: []catalog.CatalogEntry{{ProviderID: "alpha", ModelID: "m", IsFree: true}}}
 	rl, rel := ratelimit.NewGlobalTracker(), reliability.New()
-	s, err := NewServer(cfg, cat, strategy.NewRegistry(rel, rl, "", "", 3, 5, strategy.LongContextOptions{}), rl, nil, rel)
+	s, err := NewServer(cfg, cat, strategy.NewRegistry(rel, rl, "", "", 5, strategy.LongContextOptions{}), rl, nil, rel)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -496,5 +496,33 @@ func TestFallbackChain_Moderation403DoesNotCoolKeys(t *testing.T) {
 	t.Logf("calls=%d keys cooled=%d", calls, n)
 	if n == 3 {
 		t.Errorf("one flagged prompt put all 3 keys on 10min cooldown for every client")
+	}
+}
+
+// A rejected key is the key's fault, not the provider's: a provider close to
+// 50% reliability must not rest while its second key works.
+func TestFallbackChain_RejectedKeyDoesNotRestTheProvider(t *testing.T) {
+	t.Setenv("FLPR_TEST_BADKEY", "bad")
+	t.Setenv("FLPR_TEST_BADKEY_2", "good")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer bad" {
+			http.Error(w, `{"error":"invalid api key"}`, http.StatusUnauthorized)
+			return
+		}
+		io.WriteString(w, okBody)
+	}))
+	defer srv.Close()
+
+	fc, rl, _ := newTestChain(srv.URL, "testprovider", "m")
+	fc.Cfg.Providers[0].APIKeyEnv = "FLPR_TEST_BADKEY"
+	fc.ReliabilityTracker.LoadFrom([]reliability.ProviderStats{{ProviderID: "testprovider", SuccessRate: 0.51, TotalCalls: 10}})
+
+	for i := 1; i <= 2; i++ {
+		if resp, err := fc.Execute(context.Background(), hiReq()); err != nil || resp.StatusCode != 200 {
+			t.Fatalf("request %d: resp %+v, err %v; the second key works", i, resp, err)
+		}
+	}
+	if rl.IsOnCooldown("testprovider") {
+		t.Error("the rejected key put the whole provider on cooldown")
 	}
 }

@@ -188,6 +188,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 	openRouterTried := false
 	failedProviders := make(map[string]bool)
 	providerTries := make(map[string]int)
+	var tooLong map[string]int  // provider → context window the prompt did not fit
 	var lastTruncated *Response // empty finish_reason=length reply, used only if nothing better answers
 	// If every upstream call rejected the request itself (400/413/422), the
 	// client gets that rejection, not a retryable 503: retrying cannot help.
@@ -220,6 +221,9 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		}
 		if failedProviders[r.ProviderID] || req.direct.includes(r.ProviderID, r.ModelID) {
 			continue
+		}
+		if window, ok := tooLong[r.ProviderID]; ok && contextWindow(r) <= window {
+			continue // not known to be larger than the model that refused
 		}
 		modelID := r.ModelID
 		body := (map[string]any)(nil)
@@ -279,9 +283,17 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 				lastTruncated = res.resp
 			}
 		}
+		if res.resp != nil && res.resp.StatusCode == http.StatusBadRequest && isTooLong400(res.resp.Body) {
+			if tooLong == nil {
+				tooLong = make(map[string]int)
+			}
+			tooLong[r.ProviderID] = contextWindow(r)
+		}
 		// outModelFail / outEmpty / outSilent: try the provider's next model.
+		// OpenRouter has had its one models[] call; it does not count as failed,
+		// so that openrouter/free below can still answer.
 		providerTries[r.ProviderID]++
-		if r.ProviderID == "openrouter" || providerTries[r.ProviderID] >= maxPerProvider {
+		if r.ProviderID != "openrouter" && providerTries[r.ProviderID] >= maxPerProvider {
 			failedProviders[r.ProviderID] = true
 		}
 	}
@@ -331,6 +343,14 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		return nil, fmt.Errorf("all providers exhausted (unlimited attempts)")
 	}
 	return nil, fmt.Errorf("all providers exhausted after %d attempts", attempts)
+}
+
+// contextWindow is a ranked model's context window, 0 if unknown.
+func contextWindow(r strategy.RankedEntry) int {
+	if r.Entry == nil {
+		return 0
+	}
+	return r.Entry.ContextWindow
 }
 
 // openRouterFreeEntry stands for the openrouter/free router when the filters

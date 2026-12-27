@@ -51,10 +51,12 @@ func classifyFailure(resp *Response) failureVerdict {
 	switch {
 	case isKeyRejection(resp):
 		// The key itself was rejected (invalid or revoked): every model of
-		// this provider would fail the same way — skip the provider.
+		// this provider would fail the same way — skip the provider. attempt
+		// rests the key and tries the next one. The provider itself is
+		// healthy: no reliability penalty.
 		return failureVerdict{
-			outcome: outProviderFail, countFailure: true, coolIfUnreliable: true,
-			reason: "key rejected — skipping provider",
+			outcome: outProviderFail,
+			reason:  "key rejected — skipping provider",
 		}
 	case isUnpaidAccount(resp):
 		// The account behind the key cannot pay for any model: attempt rests
@@ -98,6 +100,14 @@ func classifyFailure(resp *Response) failureVerdict {
 		return failureVerdict{
 			outcome: outModelFail, modelCooldown: badRequestCooldown,
 			reason: fmt.Sprintf("unusable (400) — model cooldown %s, trying next model", badRequestCooldown),
+		}
+	case status == http.StatusBadRequest && isTooLong400(resp.Body):
+		// The prompt does not fit this model; the provider's larger models
+		// may take it (execute picks them). No cooldown: shorter prompts
+		// still work.
+		return failureVerdict{
+			outcome: outModelFail,
+			reason:  "prompt too long (400) — trying a larger model",
 		}
 	case isRequestRejection(resp):
 		// The provider rejects this request's shape, size or content (a
@@ -241,6 +251,16 @@ func isModelSpecific400(body []byte) bool {
 		}
 	}
 	return false
+}
+
+// isTooLong400 reports whether a 400 says the prompt does not fit the model's
+// context window: "maximum context length is 8192 tokens", the error code
+// context_length_exceeded, or Gemini's "exceeds the maximum number of tokens".
+// A wrong match costs at most a few calls to the provider's larger models.
+func isTooLong400(body []byte) bool {
+	b := strings.ToLower(string(body))
+	return strings.Contains(b, "context length") || strings.Contains(b, "context_length") ||
+		strings.Contains(b, "exceeds the maximum number of tokens")
 }
 
 // isZeroQuota reports whether a 429 body says the quota for this model is zero
