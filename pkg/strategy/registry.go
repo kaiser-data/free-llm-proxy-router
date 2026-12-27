@@ -19,7 +19,6 @@ func NewRegistry(
 	globalRateTracker *ratelimit.GlobalTracker,
 	similarFamily string,
 	geminiPreferredModel string,
-	parallelFanOut int,
 	orFallbackN int,
 	longContext LongContextOptions,
 ) *Registry {
@@ -35,7 +34,7 @@ func NewRegistry(
 		&StrategyCoding{},
 		&StrategyLongContext{LongContextOptions: longContext},
 		&StrategySimilar{TargetFamily: similarFamily},
-		&StrategyParallel{FanOut: parallelFanOut},
+		&StrategyParallel{},
 		&StrategyReliable{Tracker: reliabilityTracker},
 		&StrategyEconomical{},
 		&StrategyAdaptive{

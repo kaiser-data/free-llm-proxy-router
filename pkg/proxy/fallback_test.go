@@ -862,3 +862,28 @@ func TestFallbackChain_OpenRouterLastResortAfterModelFailure(t *testing.T) {
 		}
 	}
 }
+
+// parallel must reach a provider with a key even when all faster ones have
+// none.
+func TestFallbackChain_ParallelSkipsProvidersWithoutKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, okBody)
+	}))
+	defer srv.Close()
+
+	fc, _, _ := newTestChain(srv.URL, "", "")
+	fc.Strategy = &strategy.StrategyParallel{}
+	fc.Cfg.Providers, fc.Catalog.Entries = nil, nil
+	for _, id := range []string{"cerebras", "groq", "gemini", "nvidia-nim"} { // fastest first
+		p := config.ProviderConfig{ID: id, BaseURL: srv.URL, Enabled: true, APIKeyEnv: "FLPR_TEST_NOT_SET"}
+		if id == "nvidia-nim" {
+			p.APIKeyEnv, p.APIKey = "", "k"
+		}
+		fc.Cfg.Providers = append(fc.Cfg.Providers, p)
+		fc.Catalog.Entries = append(fc.Catalog.Entries, catalog.CatalogEntry{ProviderID: id, ModelID: "llama-8b", IsFree: true})
+	}
+	resp, err := fc.Execute(context.Background(), hiReq())
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("resp %+v, err %v; nvidia-nim has a key and answers", resp, err)
+	}
+}

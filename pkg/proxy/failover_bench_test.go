@@ -146,7 +146,7 @@ func failoverProxy(t *testing.T, alphaURL, betaURL string, timeout, firstToken t
 		{ProviderID: "beta", ModelID: "m", IsFree: true, TierType: "free", ContextWindow: 32768},
 	}}
 	rl, rel := ratelimit.NewGlobalTracker(), reliability.New()
-	s, err := NewServer(cfg, cat, strategy.NewRegistry(rel, rl, "", "", 3, 5, strategy.LongContextOptions{}), rl, nil, rel)
+	s, err := NewServer(cfg, cat, strategy.NewRegistry(rel, rl, "", "", 5, strategy.LongContextOptions{}), rl, nil, rel)
 	if err != nil {
 		t.Fatal(err)
 	}

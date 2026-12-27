@@ -43,7 +43,7 @@ func TestAllStrategiesReturnResults(t *testing.T) {
 	relTracker := reliability.New()
 	rateLimiter := ratelimit.NewGlobalTracker()
 
-	reg := NewRegistry(relTracker, rateLimiter, "llama-3.1", "gemini-2.0-flash-lite", 3, 5, LongContextOptions{})
+	reg := NewRegistry(relTracker, rateLimiter, "llama-3.1", "gemini-2.0-flash-lite", 5, LongContextOptions{})
 
 	for _, name := range reg.Names() {
 		t.Run(name, func(t *testing.T) {
@@ -170,21 +170,30 @@ func TestStrategySimilar(t *testing.T) {
 	}
 }
 
-// TestStrategyParallel verifies at most FanOut distinct providers are returned.
+// TestStrategyParallel verifies that every provider is ranked, once. A cut to
+// the fastest few would hide the others from the fallback chain, which skips
+// providers without a key or on cooldown and limits the calls itself.
 func TestStrategyParallel(t *testing.T) {
 	entries := testEntries()
-	s := &StrategyParallel{FanOut: 3}
-	ranked := s.Rank(testReq(), entries, nil)
-	if len(ranked) > 3 {
-		t.Errorf("parallel: returned %d entries, want <= 3", len(ranked))
+	providers := map[string]bool{}
+	for _, e := range entries {
+		if e.IsFree {
+			providers[e.ProviderID] = true
+		}
 	}
-	// All returned entries should be from distinct providers
+	if len(providers) < 4 {
+		t.Fatalf("test needs at least 4 providers, has %d", len(providers))
+	}
+	ranked := (&StrategyParallel{}).Rank(testReq(), entries, nil)
 	seen := map[string]bool{}
 	for _, r := range ranked {
 		if seen[r.ProviderID] {
 			t.Errorf("parallel: duplicate provider %s", r.ProviderID)
 		}
 		seen[r.ProviderID] = true
+	}
+	if len(seen) != len(providers) {
+		t.Errorf("parallel ranked %d of %d providers", len(seen), len(providers))
 	}
 }
 
@@ -305,7 +314,7 @@ func TestStrategyBalanced(t *testing.T) {
 func TestRegistry13Strategies(t *testing.T) {
 	relTracker := reliability.New()
 	rateLimiter := ratelimit.NewGlobalTracker()
-	reg := NewRegistry(relTracker, rateLimiter, "", "", 3, 5, LongContextOptions{})
+	reg := NewRegistry(relTracker, rateLimiter, "", "", 5, LongContextOptions{})
 	names := reg.Names()
 	if len(names) != 13 {
 		t.Errorf("registry has %d strategies, want 13: %v", len(names), names)
@@ -564,7 +573,7 @@ func TestStrategyParallel_PicksFastestModelPerProvider(t *testing.T) {
 		{ProviderID: "cerebras", ModelID: "llama3.1-8b", IsFree: true},
 		{ProviderID: "groq", ModelID: "llama-3.2-1b-preview", IsFree: false}, // not free
 	}
-	ranked := (&StrategyParallel{FanOut: 3}).Rank(testReq(), entries, nil)
+	ranked := (&StrategyParallel{}).Rank(testReq(), entries, nil)
 	var got []string
 	for _, r := range ranked {
 		got = append(got, r.ProviderID+"/"+r.ModelID)

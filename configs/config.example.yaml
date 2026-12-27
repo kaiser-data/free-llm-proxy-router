@@ -48,7 +48,6 @@ proxy:
     small:         { max_tokens_cap: 256 }
     tiny:          { max_tokens_cap: 128 }
     speed:         { max_tokens_cap: 512 }
-    parallel:      { fan_out: 3 }
     # long_context ranks largest context window first. The two knobs below
     # opt small prompts into quality-first ranking: a request up to
     # small_prompt_threshold input tokens is served by the best small/mid
