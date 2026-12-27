@@ -929,11 +929,21 @@ func upstreamErrSnippet(resp *Response, err error) string {
 }
 
 // estimateTokens gives a rough token count for a message list (4 chars ≈ 1 token).
+// It counts text only, in both forms of content: a string or a list of parts.
 func estimateTokens(msgs []map[string]any) int {
 	total := 0
 	for _, m := range msgs {
-		if content, ok := m["content"].(string); ok {
+		switch content := m["content"].(type) {
+		case string:
 			total += len(content) / 4
+		case []any:
+			n := 0
+			for _, p := range content {
+				part, _ := p.(map[string]any)
+				text, _ := part["text"].(string)
+				n += len(text)
+			}
+			total += n / 4
 		}
 	}
 	return total
