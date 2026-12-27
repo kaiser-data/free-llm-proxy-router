@@ -33,9 +33,10 @@ func (s *StrategyEconomical) Rank(req Request, entries []catalog.CatalogEntry, e
 
 func economicalScore(e *catalog.CatalogEntry) float64 {
 	base := 0.0
-	// Credit-based = more expensive in the long run
+	// Credit-based = more expensive in the long run. The penalty is larger
+	// than any model size, so every free-tier model comes first.
 	if e.TierType == "credit" {
-		base += 100.0
+		base += 1e6
 	}
 	// Within each tier, prefer smaller models (use less quota/tokens)
 	params := e.ParamScale()

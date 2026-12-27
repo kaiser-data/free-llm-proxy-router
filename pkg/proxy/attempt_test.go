@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -294,5 +295,38 @@ func TestFallbackChain_OpenRouterSkipsModelsOnCooldown(t *testing.T) {
 	}
 	if len(sent) != 1 || sent[0] != "b:free" {
 		t.Errorf("models[] = %v, want [b:free]", sent)
+	}
+}
+
+// X-Fallback-Attempts counts every upstream call of a request, also those a
+// named model took before the strategy chain or its next provider answered.
+func TestChatCompletions_AttemptsOfANamedModel(t *testing.T) {
+	broken := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
+	cases := []struct {
+		name, model string
+		alpha       http.HandlerFunc
+		want        string
+	}{
+		{"named model answers", "alpha/m", answers("alpha"), ""},
+		{"named model fails, the chain answers", "alpha/m", broken, "2"},
+		{"next provider of the named model answers", "m", broken, "2"},
+	}
+	for _, c := range cases {
+		for _, stream := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, stream %v", c.name, stream), func(t *testing.T) {
+				alpha := httptest.NewServer(c.alpha)
+				defer alpha.Close()
+				beta := httptest.NewServer(answers("beta"))
+				defer beta.Close()
+				s := failoverProxy(t, alpha.URL, beta.URL, 5*time.Second, 0)
+				rec := post(s, fmt.Sprintf(`{"model":%q,"stream":%v,"messages":[{"role":"user","content":"hi"}]}`, c.model, stream))
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status %d: %s", rec.Code, rec.Body)
+				}
+				if got := rec.Header().Get("X-Fallback-Attempts"); got != c.want {
+					t.Errorf("X-Fallback-Attempts = %q, want %q", got, c.want)
+				}
+			})
+		}
 	}
 }

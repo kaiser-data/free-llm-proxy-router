@@ -18,7 +18,6 @@ import (
 type Config struct {
 	Proxy     ProxyConfig      `mapstructure:"proxy"`
 	Catalog   CatalogConfig    `mapstructure:"catalog"`
-	Refresh   RefreshConfig    `mapstructure:"refresh"`
 	Fallback  FallbackConfig   `mapstructure:"fallback"`
 	Providers []ProviderConfig `mapstructure:"providers"`
 }
@@ -89,11 +88,9 @@ type AgentProfile struct {
 
 // CatalogConfig holds paths and staleness settings for the local model catalog.
 type CatalogConfig struct {
-	Path            string        `mapstructure:"path"`
-	EnrichedPath    string        `mapstructure:"enriched_path"`
-	MaxAgeHours     int           `mapstructure:"max_age_hours"`
-	AutoScanOnStart bool          `mapstructure:"auto_scan_on_start"`
-	GitSync         GitSyncConfig `mapstructure:"git_sync"`
+	Path        string        `mapstructure:"path"`
+	MaxAgeHours int           `mapstructure:"max_age_hours"`
+	GitSync     GitSyncConfig `mapstructure:"git_sync"`
 }
 
 // GitSyncConfig controls catalog synchronisation via git or a raw remote URL.
@@ -110,21 +107,9 @@ type GitSyncConfig struct {
 	PullInterval string `mapstructure:"pull_interval"`
 }
 
-// RefreshConfig holds the LLM-powered refresh settings.
-type RefreshConfig struct {
-	Model       string `mapstructure:"model"`
-	Provider    string `mapstructure:"provider"`
-	Schedule    string `mapstructure:"schedule"`
-	PromptFile  string `mapstructure:"prompt_file"`
-	WebSearch   bool   `mapstructure:"web_search"`
-	OutputMerge string `mapstructure:"output_merge"`
-}
-
 // FallbackConfig controls retry and fallback behaviour.
 type FallbackConfig struct {
-	RetryOn429  bool `mapstructure:"retry_on_429"`
-	RetryOn5xx  bool `mapstructure:"retry_on_5xx"`
-	MaxAttempts int  `mapstructure:"max_attempts"`
+	MaxAttempts int `mapstructure:"max_attempts"`
 	// MaxModelsPerProvider bounds how many models of one provider a single
 	// request tries after model-level errors, so a large provider (NVIDIA
 	// NIM, 70+ models) cannot starve later providers. 0 or negative = walk
@@ -290,16 +275,11 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("proxy.log_level", "info")
 	v.SetDefault("proxy.strategy", "adaptive")
 	v.SetDefault("catalog.path", filepath.Join(NewConfigDir(), "catalog.json"))
-	v.SetDefault("catalog.enriched_path", filepath.Join(NewConfigDir(), "enriched.json"))
 	v.SetDefault("catalog.max_age_hours", 24)
-	v.SetDefault("fallback.retry_on_429", true)
-	v.SetDefault("fallback.retry_on_5xx", true)
 	v.SetDefault("fallback.max_attempts", 5)
 	v.SetDefault("fallback.max_models_per_provider", 3)
 	v.SetDefault("fallback.cerebras_request_spacing_ms", 100)
 	v.SetDefault("fallback.request_timeout", "90s")
-	v.SetDefault("refresh.schedule", "weekly")
-	v.SetDefault("refresh.output_merge", "conservative")
 }
 
 // expandHome replaces a leading ~ with the user's home directory.
@@ -365,11 +345,6 @@ func StateReadPath(filename string) string {
 // This is useful for checking whether a configured path is the default one.
 func DefaultCatalogPath() string {
 	return filepath.Join(NewConfigDir(), "catalog.json")
-}
-
-// DefaultEnrichedPath returns the default enriched catalog path used by setDefaults.
-func DefaultEnrichedPath() string {
-	return filepath.Join(NewConfigDir(), "enriched.json")
 }
 
 // lookupEnv returns the value for key, checking real env vars first,

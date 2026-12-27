@@ -150,16 +150,6 @@ func (c *Catalog) Find(providerID, modelID string) *CatalogEntry {
 	return nil
 }
 
-// MarkNeedsReverification flags a model for reverification (e.g. after a 429).
-func (c *Catalog) MarkNeedsReverification(providerID, modelID string) {
-	for i := range c.Entries {
-		if c.Entries[i].ProviderID == providerID && c.Entries[i].ModelID == modelID {
-			c.Entries[i].NeedsReverification = true
-			return
-		}
-	}
-}
-
 // FreeEntries returns the free entries that can answer a chat request.
 // Non-chat models are skipped here too, so a catalog written before a filter
 // existed never routes a chat request to an embedder or a safety classifier.

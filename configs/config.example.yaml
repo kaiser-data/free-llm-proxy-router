@@ -1,6 +1,5 @@
 # free-llm-proxy-router configuration
 # IMPORTANT: Free tier limits change without notice.
-# Run: free-llm-scan refresh-llm  to update with current limits.
 # Live limits tracker: https://github.com/cheahjs/free-llm-api-resources
 #
 # Providers from "zai" onward were added from the free-llm.com list (data:
@@ -9,14 +8,12 @@
 # providers ship disabled: review them, then set enabled: true.
 #
 # How the router reads provider fields (checked against pkg/config and pkg/scan):
-#   priority      informational only. Routing order comes from the strategy, not this number.
 #   tier_type     "free" (rate-limited) or "credit" (token / $ / unit allowance). The
 #                 `economical` strategy ranks credit tiers last. Default: free.
-#   all_free      documentation only: every model the provider lists is free.
 #   discovery.free_markers   model-ID suffixes the generic scanner treats as free (":free").
 #   discovery.free_detect_field / free_detect_value   a dot-path field that must equal the
 #                 value for a model to count as free (e.g. isFree = "true").
-#   probe_for_free: parsed but not used by the generic scanner.
+#   rate_limit_notes   a note for you, not read by the program.
 #   Only openrouter, groq, gemini and huggingface have a dedicated scanner.
 #   Every other provider uses the generic /models scan. Without free_markers or
 #   free_detect_field it marks ALL listed models as free. Providers tagged "mixed" below
@@ -133,8 +130,6 @@ proxy:
         max_tokens: 400
 
 fallback:
-  retry_on_429: true
-  retry_on_5xx: true
   max_attempts: 5  # 0 = unlimited attempts (try every available model)
   # How many models of ONE provider a single request tries after model-level
   # errors (429/404/5xx), before moving on to the next provider — so a large
@@ -154,19 +149,9 @@ fallback:
   # Tradeoffs and how to pick a value: docs/first-token-timeout.md
   first_token_timeout: 10s
 
-refresh:
-  model: "groq/openai/gpt-oss-120b"
-  provider: "groq"
-  schedule: "weekly"
-  prompt_file: "configs/refresh-prompt.txt"
-  web_search: true
-  output_merge: "conservative"
-
 catalog:
   path: "~/.config/free-llm-proxy-router/catalog.json"
-  enriched_path: "~/.config/free-llm-proxy-router/enriched.json"
   max_age_hours: 24
-  auto_scan_on_start: false
 
   # Git-sync: share one catalog across many proxy instances.
   #
@@ -201,7 +186,6 @@ providers:
     base_url: "https://openrouter.ai/api/v1"
     api_key_env: "OPENROUTER_API_KEY"
     enabled: true
-    priority: 1   # First: native multi-model fallback via models[] array
     timeout: "30s"
     extra_headers:
       HTTP-Referer: "https://github.com/kaiser-data/free-llm-proxy-router"
@@ -211,29 +195,22 @@ providers:
       free_detect_field: "pricing.prompt"
       free_detect_value: "0"
       free_markers: [":free"]
-      probe_for_free: false
-    native_features:
-      enabled: true
-      free_router_model: "openrouter/free"
 
   - id: groq
     name: "Groq"
     base_url: "https://api.groq.com/openai/v1"
     api_key_env: "GROQ_API_KEY"
     enabled: true
-    priority: 2
     timeout: "15s"
     discovery:
       models_endpoint: "/models"
-      all_free: true
-    rate_limit_notes: "Per-model limits. x-ratelimit-reset-* uses Go duration strings (e.g. '1m0s'). No Retry-After header."
+    rate_limit_notes: "Per-model limits. x-ratelimit-reset-* uses Go duration strings (e.g. '1m0s'). Retry-After on 429."
 
   - id: gemini
     name: "Google AI Studio"
     base_url: "https://generativelanguage.googleapis.com/v1beta/openai"
     api_key_env: "GEMINI_API_KEY"
     enabled: true
-    priority: 3
     timeout: "30s"
     discovery:
       models_endpoint: "https://generativelanguage.googleapis.com/v1beta/models"
@@ -245,7 +222,6 @@ providers:
     base_url: "https://api.cerebras.ai/v1"
     api_key_env: "CEREBRAS_API_KEY"
     enabled: true
-    priority: 5
     timeout: "15s"
     # free-llm.com (Aug 2026): the no-card free tier ended. New accounts get a $5 trial credit
     # (expires after 30 days) and must add a verified payment method.
@@ -256,7 +232,6 @@ providers:
     base_url: "https://integrate.api.nvidia.com/v1"
     api_key_env: "NVIDIA_API_KEY"
     enabled: true
-    priority: 8
     timeout: "30s"
     rate_limit_notes: "40 RPM. Free credits recharge monthly. Hundreds of models."
 
@@ -265,7 +240,6 @@ providers:
     base_url: "https://api.cohere.ai/v1"
     api_key_env: "COHERE_API_KEY"
     enabled: false
-    priority: 9
     timeout: "30s"
     extra_headers:
       Cohere-Version: "2022-12-06"
@@ -276,11 +250,9 @@ providers:
     base_url: "https://router.huggingface.co/v1"
     api_key_env: "HF_API_KEY"
     enabled: true
-    priority: 10
     timeout: "120s"
     rate_limit_notes: "300 calls/hour/token. 503+loading = cold start; wait then retry SAME provider."
     discovery:
-      skip_models_endpoint: true
       hub_api_filters: "pipeline_tag=text-generation&inference=warm&gated=false&limit=50"
 
   # ===========================================================================
@@ -293,7 +265,6 @@ providers:
     base_url: "https://api.z.ai/api/paas/v4"
     api_key_env: "ZAI_API_KEY"
     enabled: false
-    priority: 11
     timeout: "30s"
     tier_type: "free"
     # Scan: mixed. Free models are the *-Flash ones (GLM-4.5-Flash, GLM-4.7-Flash, GLM-4.6V-Flash).
@@ -304,12 +275,10 @@ providers:
     base_url: "https://api-inference.modelscope.cn/v1"
     api_key_env: "MODELSCOPE_API_KEY"
     enabled: true
-    priority: 12
     timeout: "30s"
     tier_type: "free"
     discovery:
       models_endpoint: "/models"
-      all_free: true
     rate_limit_notes: "Phone verification. 500 req/day per model, 2,000 req/day total. No billing."
 
   - id: hetzner-inference
@@ -317,12 +286,10 @@ providers:
     base_url: "https://inference.hetzner.com/api/v1"
     api_key_env: "HETZNER_INFERENCE_API_KEY"
     enabled: true
-    priority: 13
     timeout: "30s"
     tier_type: "free"
     discovery:
       models_endpoint: "/models"
-      all_free: true
     rate_limit_notes: "Experimental, free while there is no billing system. 10 req, 4M input / 100K output tokens per 60s per key. May become paid."
 
   - id: llm7
@@ -330,12 +297,10 @@ providers:
     base_url: "https://api.llm7.io/v1"
     api_key_env: "LLM7_API_KEY"
     enabled: true
-    priority: 14
     timeout: "30s"
     tier_type: "free"
     discovery:
       models_endpoint: "/models"
-      all_free: true
     rate_limit_notes: "Free token from dash.llm7.io: 1 req/s, 60/min, 250/hour, 100K tokens/24h (may be reduced without notice)."
 
   - id: pollinations
@@ -345,7 +310,6 @@ providers:
     base_url: "https://text.pollinations.ai"
     api_key_env: "POLLINATIONS_API_KEY"
     enabled: false
-    priority: 15
     timeout: "30s"
     tier_type: "free"
     rate_limit_notes: "API key required (anonymous access removed), no card. Usage is paid from Quest Pollen earned in the dashboard."
@@ -355,7 +319,6 @@ providers:
     base_url: "https://api.kilo.ai/api/gateway"
     api_key_env: "KILO_API_KEY"
     enabled: false
-    priority: 16
     timeout: "30s"
     tier_type: "free"
     # Scan: mixed. Only the default free models are free (the isFree flag on
@@ -371,7 +334,6 @@ providers:
     base_url: "https://api.routeway.ai/v1"
     api_key_env: "ROUTEWAY_API_KEY"
     enabled: false
-    priority: 17
     timeout: "30s"
     tier_type: "free"
     # Scan: mixed. Only model IDs ending in :free are free — free_markers
@@ -386,7 +348,6 @@ providers:
     base_url: "https://router.requesty.ai/v1"
     api_key_env: "REQUESTY_API_KEY"
     enabled: false
-    priority: 18
     timeout: "30s"
     tier_type: "free"
     # Scan: mixed (gateway with paid models).
@@ -402,7 +363,6 @@ providers:
     base_url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1"
     api_key_env: "OVH_AI_ENDPOINTS_ACCESS_TOKEN"
     enabled: false
-    priority: 20
     timeout: "30s"
     tier_type: "free"
     # Scan: mixed. The free access is anonymous; a key switches you to pay-as-you-go, so
@@ -414,7 +374,6 @@ providers:
     base_url: "https://api.siliconflow.com/v1"
     api_key_env: "SILICONFLOW_API_KEY"
     enabled: false
-    priority: 21
     timeout: "30s"
     tier_type: "free"
     # Scan: mixed. Free models need identity verification; exact limits require login.
@@ -425,7 +384,6 @@ providers:
     base_url: "https://inference-api.nousresearch.com/v1"
     api_key_env: "NOUS_API_KEY"
     enabled: false
-    priority: 22
     timeout: "30s"
     tier_type: "free"
     # Scan: mixed. Limits are not published.
@@ -436,7 +394,6 @@ providers:
     base_url: "https://api.airforce/v1"
     api_key_env: "AIRFORCE_API_KEY"
     enabled: true
-    priority: 23
     timeout: "30s"
     tier_type: "free"
     # Scan: mixed. The listing marks each model "tier": "free" or "paid" (26 free of
@@ -452,7 +409,6 @@ providers:
     base_url: "https://api.unorouter.com/v1"
     api_key_env: "UNOROUTER_API_KEY"
     enabled: true
-    priority: 24
     # 60s: some :free upstreams (large reasoning models) answer slowly.
     timeout: "60s"
     tier_type: "free"
@@ -481,7 +437,6 @@ providers:
     base_url: "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1"
     api_key_env: "CLOUDFLARE_API_KEY"
     enabled: false
-    priority: 30
     timeout: "30s"
     tier_type: "credit"
     # Scan: mixed (beyond the free allowance usage is billed).
@@ -492,7 +447,6 @@ providers:
     base_url: "https://ollama.com/v1"
     api_key_env: "OLLAMA_API_KEY"
     enabled: false
-    priority: 31
     timeout: "60s"
     tier_type: "credit"
     # Scan: mixed. Free plan covers starter models only; the rest need added credits.
@@ -503,7 +457,6 @@ providers:
     base_url: "https://api.aionlabs.ai/v1"
     api_key_env: "AION_API_KEY"
     enabled: false
-    priority: 32
     timeout: "30s"
     tier_type: "credit"
     rate_limit_notes: "Daily free credit allowance; amount not published."
@@ -513,7 +466,6 @@ providers:
     base_url: "https://tokenharbor.ai/v1"
     api_key_env: "TOKENHARBOR_API_KEY"
     enabled: false
-    priority: 33
     timeout: "30s"
     tier_type: "credit"
     # Scan: mixed.
@@ -524,7 +476,6 @@ providers:
     base_url: "https://api.iteracompute.com/v1"
     api_key_env: "ITERACOMPUTE_API_KEY"
     enabled: false
-    priority: 34
     timeout: "30s"
     tier_type: "credit"
     rate_limit_notes: "Registration. 160K tokens/min (fair use, may queue). No daily cap; 30M tokens/month."
@@ -534,7 +485,6 @@ providers:
     base_url: "https://api.bazaarlink.ai/v1"
     api_key_env: "BAZAARLINK_API_KEY"
     enabled: false
-    priority: 35
     timeout: "30s"
     tier_type: "credit"
     # Scan: mixed. Only models marked free count against the free units.
@@ -545,7 +495,6 @@ providers:
     base_url: "https://ai-gateway.vercel.sh/v1"
     api_key_env: "AI_GATEWAY_API_KEY"
     enabled: false
-    priority: 36
     timeout: "30s"
     tier_type: "credit"
     # Scan: mixed. Routes to many paid providers and spends the monthly credit.
@@ -562,80 +511,56 @@ providers:
     base_url: "http://localhost:1234/v1"
     api_key: "lm-studio"
     enabled: false
-    priority: 91
     timeout: "120s"
-    discovery:
-      all_free: true
 
   - id: llama-cpp
     name: "llama.cpp server"
     base_url: "http://localhost:8081/v1"   # llama-server --port 8081
     api_key: "llama-cpp"
     enabled: false
-    priority: 92
     timeout: "120s"
-    discovery:
-      all_free: true
 
   - id: jan
     name: "Jan.ai"
     base_url: "http://localhost:1337/v1"
     api_key: "jan"
     enabled: false
-    priority: 93
     timeout: "120s"
-    discovery:
-      all_free: true
 
   - id: gpt4all
     name: "GPT4All"
     base_url: "http://localhost:4891/v1"
     api_key: "gpt4all"
     enabled: false
-    priority: 94
     timeout: "120s"
-    discovery:
-      all_free: true
 
   - id: koboldcpp
     name: "KoboldCpp"
     base_url: "http://localhost:5001/v1"
     api_key: "koboldcpp"
     enabled: false
-    priority: 95
     timeout: "120s"
-    discovery:
-      all_free: true
 
   - id: llamafile
     name: "llamafile"
     base_url: "http://localhost:8082/v1"   # ./model.llamafile --server --port 8082
     api_key: "llamafile"
     enabled: false
-    priority: 96
     timeout: "120s"
-    discovery:
-      all_free: true
 
   - id: text-generation-webui
     name: "Text Generation WebUI"
     base_url: "http://localhost:5000/v1"   # start with --api
     api_key: "tgwui"
     enabled: false
-    priority: 97
     timeout: "120s"
-    discovery:
-      all_free: true
 
   - id: ollama-local
     name: "Local Ollama"
     base_url: "http://localhost:11434/v1"
     api_key: "ollama"
     enabled: false
-    priority: 99
     timeout: "120s"
-    discovery:
-      all_free: true
 
   # ===========================================================================
   # NOT ENABLED BY DEFAULT: also listed on free-llm.com, but outside this project's scope
@@ -651,7 +576,6 @@ providers:
   #    base_url: "https://api.mistral.ai/v1"
   #    api_key_env: "MISTRAL_API_KEY"
   #    enabled: true
-  #    priority: 49
   #    timeout: "30s"
   #    tier_type: "credit"
   #
@@ -662,7 +586,6 @@ providers:
   #    base_url: "https://api.fireworks.ai/inference/v1"
   #    api_key_env: "FIREWORKS_API_KEY"
   #    enabled: true
-  #    priority: 50
   #    timeout: "30s"
   #    tier_type: "credit"
   #
@@ -671,7 +594,6 @@ providers:
   #    base_url: "https://api.tokenfactory.nebius.com/v1"
   #    api_key_env: "NEBIUS_API_KEY"
   #    enabled: true
-  #    priority: 51
   #    timeout: "30s"
   #    tier_type: "credit"
   #
@@ -680,7 +602,6 @@ providers:
   #    base_url: "https://api.novita.ai/v3/openai"
   #    api_key_env: "NOVITA_API_KEY"
   #    enabled: true
-  #    priority: 52
   #    timeout: "30s"
   #    tier_type: "credit"
   #
@@ -689,7 +610,6 @@ providers:
   #    base_url: "https://api.scaleway.ai/v1"
   #    api_key_env: "SCALEWAY_API_KEY"
   #    enabled: true
-  #    priority: 53
   #    timeout: "30s"
   #    tier_type: "credit"
   #
@@ -700,7 +620,6 @@ providers:
   #    base_url: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
   #    api_key_env: "DASHSCOPE_API_KEY"
   #    enabled: true
-  #    priority: 54
   #    timeout: "30s"
   #    tier_type: "credit"
   #
@@ -709,7 +628,6 @@ providers:
   #    base_url: "https://api.ai21.com/studio/v1"
   #    api_key_env: "AI21_API_KEY"
   #    enabled: true
-  #    priority: 55
   #    timeout: "30s"
   #    tier_type: "credit"
   #
@@ -718,7 +636,6 @@ providers:
   #    base_url: "https://api.upstage.ai/v1/solar"
   #    api_key_env: "UPSTAGE_API_KEY"
   #    enabled: true
-  #    priority: 56
   #    timeout: "30s"
   #    tier_type: "credit"
   #
@@ -727,7 +644,6 @@ providers:
   #    base_url: "https://inference.api.nscale.com/v1"
   #    api_key_env: "NSCALE_API_KEY"
   #    enabled: true
-  #    priority: 57
   #    timeout: "30s"
   #    tier_type: "credit"
   #
@@ -736,7 +652,6 @@ providers:
   #    base_url: "https://inference.friendli.ai/v1"
   #    api_key_env: "FRIENDLI_TOKEN"
   #    enabled: true
-  #    priority: 58
   #    timeout: "30s"
   #    tier_type: "credit"
   #
@@ -745,7 +660,6 @@ providers:
   #    base_url: "https://api.grokified.com/v1"
   #    api_key_env: "GROKIFIED_API_KEY"
   #    enabled: true
-  #    priority: 59
   #    timeout: "30s"
   #    tier_type: "credit"
   #
@@ -754,7 +668,6 @@ providers:
   #    base_url: "https://api.inceptionlabs.ai/v1"
   #    api_key_env: "INCEPTION_API_KEY"
   #    enabled: true
-  #    priority: 60
   #    timeout: "30s"
   #    tier_type: "credit"
   #
@@ -763,7 +676,6 @@ providers:
   #    base_url: "https://inference.dahl.global/v1"
   #    api_key_env: "DAHL_API_KEY"
   #    enabled: true
-  #    priority: 61
   #    timeout: "30s"
   #    tier_type: "credit"
   #

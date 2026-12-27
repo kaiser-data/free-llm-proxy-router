@@ -5,12 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
 )
 
 func readErrorLog(t *testing.T, path string) []errorRecord {
@@ -115,5 +119,47 @@ func TestFallbackChain_WritesErrorLog(t *testing.T) {
 	if r := recs[0]; r.Provider != "testprovider" || r.Model != "m" || r.Status != 400 ||
 		!strings.Contains(r.Message, "reasoning_content") || r.Reason == "" {
 		t.Errorf("got %+v", r)
+	}
+}
+
+// A provider that rejects a request may quote it in the error text. That text
+// must not reach the normal log; other errors still say what went wrong.
+func TestLog_LeavesOutTextOfRejectedRequests(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		text   string
+		logged bool
+	}{
+		{"400", 400, "invalid message: SECRET", false},
+		{"400 prompt too long", 400, "maximum context length is 10 tokens: SECRET", false},
+		{"400 that names the model", 400, "unknown model in SECRET", false},
+		{"413", 413, "too large: SECRET", false},
+		{"422", 422, "cannot parse SECRET", false},
+		{"403 moderation", 403, "input was flagged: SECRET", false},
+		{"404", 404, "no endpoints for SECRET", true},
+		{"500", 500, "upstream SECRET broke", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(c.status)
+				io.WriteString(w, `{"error":{"message":"`+c.text+`"}}`)
+			}))
+			defer up.Close()
+			errFile := filepath.Join(t.TempDir(), "errors.jsonl")
+			logs := captureLog(t)
+			post(singleProviderServer(up.URL, func(cfg *config.Config) { cfg.Proxy.ErrorLog = errFile }), `{"model":"auto","messages":[{"role":"user","content":"hi"}]}`)
+
+			if got := strings.Contains(logs.String(), "SECRET"); got != c.logged {
+				t.Errorf("error text in the normal log = %v, want %v:\n%s", got, c.logged, logs)
+			}
+			if !strings.Contains(logs.String(), strconv.Itoa(c.status)) && !c.logged {
+				t.Errorf("the normal log does not name the status %d:\n%s", c.status, logs)
+			}
+			if b, _ := os.ReadFile(errFile); !strings.Contains(string(b), "SECRET") {
+				t.Errorf("proxy.error_log misses the error text: %s", b)
+			}
+		})
 	}
 }

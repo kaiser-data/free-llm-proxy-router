@@ -69,7 +69,7 @@ This proxy does that once, locally, for every tool you use.
 | A model gets retired and your config breaks | A 404 puts that model on cooldown and the next one answers |
 | Every tool needs its own key, base URL and model name | Every tool points at `localhost:8080/v1` and asks for `auto` |
 | You keep your own list of which models are free this week | [`FREE_MODELS.md`](FREE_MODELS.md) is rebuilt every week by scanning the providers' model APIs |
-| Quotas reset at different times, and you track them in your head | Per-model cooldowns, reliability scores and daily usage are tracked and kept across restarts |
+| Quotas reset at different times, and you track them in your head | Per-model cooldowns, reliability scores and daily usage are tracked for you; scores and usage also survive a restart |
 
 ## How it works
 
@@ -262,7 +262,7 @@ Under heavy load with a full cache, the peak stayed at 51 MiB instead of 94, and
 
 On an SD card, `proxy.log_level: "warn"` drops the per-request log lines.
 
-To see which providers and models fail and why, set `proxy.error_log` to a file path. Each failed upstream call becomes one JSON line with time, provider, model, HTTP status, the proxy's reason and the first 500 characters of the error body; the file rotates to `<file>.1` at 5 MB. The body can quote part of your request, so keep the file private (it is created with mode 600).
+To see which providers and models fail and why, set `proxy.error_log` to a file path. Each failed upstream call becomes one JSON line with time, provider, model, HTTP status, the proxy's reason and the first 500 characters of the error body; the file rotates to `<file>.1` at 5 MB. The body can quote part of your request, so keep the file private (it is created with mode 600). For the same reason the normal log leaves out the text of rejected requests (400, 413, 422 and moderation 403).
 
 ## Pick a strategy
 
@@ -309,7 +309,7 @@ proxy:
       unknown: keep          # keep (default) or drop models without that metadata
 ```
 
-Two checks run even without any `filters:` entry: requests with tools skip models known not to support tools, and models whose known context window is smaller than the prompt are skipped. Unknown models are kept; configuring `context-fit` or `tool-calling` replaces the matching check with your settings.
+Two checks run even without any `filters:` entry: requests with tools skip models known not to support tools, and models whose known context window is smaller than the prompt are skipped. Unknown models are kept; configuring `context-fit` or `tool-calling` replaces the matching check with your settings. A model you name yourself, in the request or in an agent profile, is asked without these checks; they apply again if it fails and the proxy picks another one.
 
 Tool support comes from OpenRouter's own model list, or else from models.dev (filled in by `free-llm-scan update`); a model neither one covers is "unknown". If no model is left, the `openrouter/free` router still runs where unknowns are kept (with `require_parameters` for tool requests); otherwise the client gets a `400 no_model_fits_request`, since a retry would fail the same way. Filters are checked at startup and on reload, so a typo stops the proxy instead of failing requests.
 

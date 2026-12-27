@@ -257,6 +257,23 @@ func TestStrategyEconomical(t *testing.T) {
 	}
 }
 
+// Every free-tier model comes before every model on a credit, whatever their
+// sizes; within a tier the smaller one comes first.
+func TestStrategyEconomical_LargeFreeModelBeforeSmallCreditModel(t *testing.T) {
+	entries := []catalog.CatalogEntry{
+		{ProviderID: "c", ModelID: "tiny-1b", IsFree: true, TierType: "credit"},
+		{ProviderID: "f", ModelID: "huge-1800b", IsFree: true, TierType: "free"},
+		{ProviderID: "f", ModelID: "big-120b", IsFree: true, TierType: "free"},
+	}
+	var got []string
+	for _, r := range (&StrategyEconomical{}).Rank(testReq(), entries, nil) {
+		got = append(got, r.ModelID)
+	}
+	if want := "big-120b,huge-1800b,tiny-1b"; strings.Join(got, ",") != want {
+		t.Errorf("economical ranked %v, want %s", got, want)
+	}
+}
+
 // TestStrategyAdaptive verifies adaptive returns results and uses reliability.
 func TestStrategyAdaptive(t *testing.T) {
 	entries := testEntries()
