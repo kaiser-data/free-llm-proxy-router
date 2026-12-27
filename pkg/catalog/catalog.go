@@ -94,6 +94,9 @@ type Catalog struct {
 	// Blocklist contains "provider_id/model_id" pairs that are permanently excluded.
 	// Models on this list are removed after every scan (non-existent, chat-incompatible, etc).
 	Blocklist []string `json:"blocklist,omitempty"`
+	// Providers lists the providers in the config of this scan, including those
+	// that are switched off. KeepUnscanned keeps no entries of any other.
+	Providers []string `json:"-"`
 	// NoFreeModels lists the providers that marked every model as not free in
 	// this scan. KeepUnscanned does not bring their old entries back.
 	NoFreeModels []string `json:"-"`
@@ -163,26 +166,29 @@ func (c *Catalog) FreeEntries() []CatalogEntry {
 	return out
 }
 
-// KeepUnscanned copies entries from prev for every provider that has no
-// entries in c (scan failed, key missing, provider down). It returns the IDs
-// of the providers that were carried forward. Every scan uses it, so that a
+// KeepUnscanned copies entries from prev for every provider in c.Providers that
+// has no entries in c (scan failed, key missing, provider down). It returns the
+// IDs of the providers that were carried forward. Every scan uses it, so that a
 // partial one (outage, missing key) never wipes models.
 // Providers in c.NoFreeModels are not carried forward: their scan worked.
 func (c *Catalog) KeepUnscanned(prev *Catalog) []string {
 	if prev == nil {
 		return nil
 	}
-	scanned := make(map[string]bool)
+	keep := make(map[string]bool)
+	for _, id := range c.Providers {
+		keep[id] = true
+	}
 	for _, e := range c.Entries {
-		scanned[e.ProviderID] = true
+		keep[e.ProviderID] = false
 	}
 	for _, id := range c.NoFreeModels {
-		scanned[id] = true
+		keep[id] = false
 	}
 	var kept []string
 	seen := make(map[string]bool)
 	for _, e := range prev.Entries {
-		if scanned[e.ProviderID] {
+		if !keep[e.ProviderID] {
 			continue
 		}
 		if !seen[e.ProviderID] {

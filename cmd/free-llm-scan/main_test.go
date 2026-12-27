@@ -62,9 +62,8 @@ func TestEnrichCatalog(t *testing.T) {
 	}
 }
 
-// The weekly refresh keeps old entries of providers it did not scan
-// (--keep-unscanned), so a provider dropped from the config would stay in the
-// bundled list, and in the "N free models" headline, for ever.
+// A provider dropped from the config stays in the bundled list, and in the
+// "N free models" headline, until the next weekly refresh.
 func TestBundledCatalogHasOnlyConfiguredProviders(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cfg, err := config.Load("../../configs/config.example.yaml")
@@ -146,6 +145,8 @@ func TestUpdate_ProviderDownKeepsItsModels(t *testing.T) {
 		{ProviderID: "alpha", ModelID: "old-1", IsFree: true},
 		{ProviderID: "alpha", ModelID: "old-2", IsFree: true},
 	}
+	// beta is not in the config: removed by the user, or never set up.
+	withBeta := append(list[:2:2], catalog.CatalogEntry{ProviderID: "beta", ModelID: "gone", IsFree: true})
 	cases := []struct {
 		name         string
 		api          http.HandlerFunc
@@ -158,6 +159,8 @@ func TestUpdate_ProviderDownKeepsItsModels(t *testing.T) {
 		{"provider down on the first update: bundled list", down, nil, list, nil, "alpha/old-1,alpha/old-2"},
 		{"own list wins over the bundled one", down, list[:1], list, nil, "alpha/old-1"},
 		{"provider up replaces its models", up, list, nil, nil, "alpha/new"},
+		{"provider no longer in the config loses its models", up, withBeta, nil, nil, "alpha/new"},
+		{"bundled list: only providers in the config", down, nil, withBeta, nil, "alpha/old-1,alpha/old-2"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

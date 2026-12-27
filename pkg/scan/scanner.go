@@ -40,6 +40,7 @@ func (d *Dispatcher) ScanAll(ctx context.Context, providers []config.ProviderCon
 	}
 
 	for _, p := range providers {
+		cat.Providers = append(cat.Providers, p.ID)
 		if !p.Enabled {
 			continue
 		}

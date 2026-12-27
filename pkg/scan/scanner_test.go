@@ -65,3 +65,19 @@ func TestScanAll_OldEntriesOfProviderWithoutFreeModels(t *testing.T) {
 		})
 	}
 }
+
+// Switching a provider off is not removing it: its models stay in the list, so
+// that they are there when it is switched on again.
+func TestScanAll_DisabledProviderKeepsItsEntries(t *testing.T) {
+	old := &catalog.Catalog{Entries: []catalog.CatalogEntry{
+		{ProviderID: "off", ModelID: "m", IsFree: true},
+		{ProviderID: "removed", ModelID: "m", IsFree: true},
+	}}
+	cat, err := NewDispatcher().ScanAll(context.Background(), []config.ProviderConfig{{ID: "off", Enabled: false}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept := cat.KeepUnscanned(old); len(kept) != 1 || kept[0] != "off" {
+		t.Errorf("kept = %v, want [off]", kept)
+	}
+}
