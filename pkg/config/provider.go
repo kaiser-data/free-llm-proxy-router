@@ -4,12 +4,11 @@ import "fmt"
 
 // ProviderConfig holds all configuration for a single provider.
 type ProviderConfig struct {
-	ID       string `mapstructure:"id"`
-	Name     string `mapstructure:"name"`
-	BaseURL  string `mapstructure:"base_url"`
-	Enabled  bool   `mapstructure:"enabled"`
-	Priority int    `mapstructure:"priority"`
-	Timeout  string `mapstructure:"timeout"`
+	ID      string `mapstructure:"id"`
+	Name    string `mapstructure:"name"`
+	BaseURL string `mapstructure:"base_url"`
+	Enabled bool   `mapstructure:"enabled"`
+	Timeout string `mapstructure:"timeout"`
 
 	// Auth: either api_key_env (env var name) or api_key (literal, use sparingly)
 	APIKeyEnv  string `mapstructure:"api_key_env"`
@@ -42,21 +41,12 @@ type ProviderConfig struct {
 type NativeFeatures struct {
 	// ServiceTier is sent as-is in the request body (Groq: "auto").
 	ServiceTier string `mapstructure:"service_tier"`
-
-	// NativeFallbackEnabled: if true, proxy builds models[] array for this provider.
-	NativeFallbackEnabled bool `mapstructure:"enabled"`
-
-	// FreeRouterModel is the model ID for ultimate fallback (OpenRouter: "openrouter/free").
-	FreeRouterModel string `mapstructure:"free_router_model"`
 }
 
 // DiscoveryConfig controls how the scanner finds free models for a provider.
 type DiscoveryConfig struct {
 	// ModelsEndpoint is the path or full URL to list models.
 	ModelsEndpoint string `mapstructure:"models_endpoint"`
-
-	// AllFree marks all returned models as free (e.g. Groq, Cerebras).
-	AllFree bool `mapstructure:"all_free"`
 
 	// FreeDetectField is a dot-path field to check for free detection (OpenRouter).
 	FreeDetectField string `mapstructure:"free_detect_field"`
@@ -65,12 +55,6 @@ type DiscoveryConfig struct {
 
 	// FreeMarkers are model ID suffixes that signal free models (e.g. ":free").
 	FreeMarkers []string `mapstructure:"free_markers"`
-
-	// ProbeForFree: if true, make a test call to verify uncertain free status.
-	ProbeForFree bool `mapstructure:"probe_for_free"`
-
-	// SkipModelsEndpoint: use an alternative discovery source (HuggingFace).
-	SkipModelsEndpoint bool `mapstructure:"skip_models_endpoint"`
 
 	// HubAPIFilters is passed to the HF Hub API for model filtering.
 	HubAPIFilters string `mapstructure:"hub_api_filters"`
