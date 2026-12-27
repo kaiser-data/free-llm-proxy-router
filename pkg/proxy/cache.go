@@ -11,6 +11,7 @@ import (
 // CacheEntry holds a cached response with its expiry time.
 type CacheEntry struct {
 	Body      []byte
+	Model     string // the model that answered, for X-Used-Model
 	ExpiresAt time.Time
 }
 
@@ -32,10 +33,10 @@ const (
 	cacheMaxEntryBytes = 1 << 20
 	// cacheEntryOverhead approximates the key, map slot and CacheEntry, so
 	// many tiny answers also count against the budget.
-	cacheEntryOverhead = 160
+	cacheEntryOverhead = 176
 )
 
-func entrySize(e *CacheEntry) int { return len(e.Body) + cacheEntryOverhead }
+func entrySize(e *CacheEntry) int { return len(e.Body) + len(e.Model) + cacheEntryOverhead }
 
 // NewResponseCache creates a ResponseCache with the given TTL in seconds.
 func NewResponseCache(ttlSeconds int) *ResponseCache {
@@ -49,8 +50,9 @@ func NewResponseCache(ttlSeconds int) *ResponseCache {
 	return c
 }
 
-// Get returns a cached response for the given request body, or nil if not cached.
-func (c *ResponseCache) Get(reqBody map[string]any) []byte {
+// Get returns the cached response for the given request body, or nil if not
+// cached. The entry is shared and must not be modified.
+func (c *ResponseCache) Get(reqBody map[string]any) *CacheEntry {
 	if c.ttl <= 0 {
 		return nil // cache off: skip serialising and hashing the request
 	}
@@ -61,16 +63,16 @@ func (c *ResponseCache) Get(reqBody map[string]any) []byte {
 	if !ok || time.Now().After(e.ExpiresAt) {
 		return nil
 	}
-	return e.Body
+	return e
 }
 
-// Set stores a response in the cache.
-func (c *ResponseCache) Set(reqBody map[string]any, respBody []byte) {
+// Set stores a response and the model that gave it in the cache.
+func (c *ResponseCache) Set(reqBody map[string]any, respBody []byte, model string) {
 	if c.ttl <= 0 || len(respBody) > cacheMaxEntryBytes {
 		return
 	}
 	key := cacheKey(reqBody)
-	e := &CacheEntry{Body: respBody, ExpiresAt: time.Now().Add(c.ttl)}
+	e := &CacheEntry{Body: respBody, Model: model, ExpiresAt: time.Now().Add(c.ttl)}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.remove(key)
