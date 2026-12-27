@@ -932,13 +932,17 @@ const (
 )
 
 // upstreamErrSnippet returns a short " (...)" suffix describing why an upstream
-// call failed, for logging. It never includes request data or API keys.
+// call failed, for the normal log. The text of a rejected request is left out,
+// because providers quote the request in it; proxy.error_log has it.
 func upstreamErrSnippet(resp *Response, err error) string {
 	if err != nil {
 		return fmt.Sprintf(" (%v)", err)
 	}
 	if resp == nil || len(resp.Body) == 0 {
 		return ""
+	}
+	if resp.StatusCode == http.StatusBadRequest || isRequestRejection(resp) {
+		return " (see proxy.error_log for the text)"
 	}
 	msg := strings.Join(strings.Fields(string(resp.Body)), " ")
 	if len(msg) > 200 {
