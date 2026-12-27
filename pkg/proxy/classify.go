@@ -51,10 +51,12 @@ func classifyFailure(resp *Response) failureVerdict {
 	switch {
 	case isKeyRejection(resp):
 		// The key itself was rejected (invalid or revoked): every model of
-		// this provider would fail the same way — skip the provider.
+		// this provider would fail the same way — skip the provider. attempt
+		// rests the key and tries the next one. The provider itself is
+		// healthy: no reliability penalty.
 		return failureVerdict{
-			outcome: outProviderFail, countFailure: true, coolIfUnreliable: true,
-			reason: "key rejected — skipping provider",
+			outcome: outProviderFail,
+			reason:  "key rejected — skipping provider",
 		}
 	case isUnpaidAccount(resp):
 		// The account behind the key cannot pay for any model: attempt rests
