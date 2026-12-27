@@ -52,10 +52,12 @@ type RateLimitInfo struct {
 //
 // Provider: Groq
 // Docs: https://console.groq.com/docs/rate-limits
-// Last verified: 2026-02-28
+// Last verified: 2026-12-27
 // Free tier: all models, per-model RPM/TPM/TPD limits
 // Auth: Authorization: Bearer (standard)
-// Special headers: x-ratelimit-reset-requests / x-ratelimit-reset-tokens (Go duration strings on every response)
+// Special headers: x-ratelimit-{remaining,reset}-requests (always per day) and
+// -tokens (always per minute) on every response, resets as Go duration
+// strings; Retry-After (seconds) on 429 only
 //
 // Provider: Gemini
 // Docs: https://ai.google.dev/gemini-api/docs/rate-limits
@@ -270,26 +272,13 @@ func extractCerebrasHeaders(info *RateLimitInfo, headers http.Header) {
 
 // extractGroqHeaders processes Groq-specific headers.
 // Groq uses Go duration strings like "1m0s" or "6.566s" for reset values.
+//
+// Both resets come with every answer, whichever limit was hit: the requests
+// reset is about the day, the tokens reset about the minute. Retry-After is
+// the wait that counts. Without it, only a limit that is used up says how
+// long to wait; taking the larger reset kept a model away for hours after a
+// per-minute limit.
 func extractGroqHeaders(info *RateLimitInfo, headers http.Header) {
-	// x-ratelimit-reset-requests (Go duration string, e.g. "1m0s")
-	if r := headers.Get("x-ratelimit-reset-requests"); r != "" {
-		if dur, err := time.ParseDuration(r); err == nil {
-			info.GroqResetRequests = dur
-			if ms := dur.Milliseconds(); ms > info.RetryAfterMs {
-				info.RetryAfterMs = ms
-			}
-		}
-	}
-	// x-ratelimit-reset-tokens
-	if r := headers.Get("x-ratelimit-reset-tokens"); r != "" {
-		if dur, err := time.ParseDuration(r); err == nil {
-			info.GroqResetTokens = dur
-			if ms := dur.Milliseconds(); ms > info.RetryAfterMs {
-				info.RetryAfterMs = ms
-			}
-		}
-	}
-
 	if rem := headers.Get("x-ratelimit-remaining-requests"); rem != "" {
 		if n, err := strconv.Atoi(rem); err == nil {
 			info.RemainingRequests = n
@@ -299,6 +288,22 @@ func extractGroqHeaders(info *RateLimitInfo, headers http.Header) {
 		if n, err := strconv.Atoi(rem); err == nil {
 			info.RemainingTokens = n
 		}
+	}
+	if dur, err := time.ParseDuration(headers.Get("x-ratelimit-reset-requests")); err == nil {
+		info.GroqResetRequests = dur
+	}
+	if dur, err := time.ParseDuration(headers.Get("x-ratelimit-reset-tokens")); err == nil {
+		info.GroqResetTokens = dur
+	}
+
+	if info.RetryAfterMs > 0 {
+		return
+	}
+	if info.RemainingRequests == 0 {
+		info.RetryAfterMs = info.GroqResetRequests.Milliseconds()
+	}
+	if info.RemainingTokens == 0 {
+		info.RetryAfterMs = max(info.RetryAfterMs, info.GroqResetTokens.Milliseconds())
 	}
 }
 

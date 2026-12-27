@@ -146,6 +146,7 @@ func TestExtractRateLimitInfo_AllProviders(t *testing.T) {
 
 	t.Run("groq_go_duration_reset_requests", func(t *testing.T) {
 		h := http.Header{}
+		h.Set("x-ratelimit-remaining-requests", "0")
 		h.Set("x-ratelimit-reset-requests", "1m0s")
 		info := ExtractRateLimitInfo("groq", h, nil)
 		if info.GroqResetRequests != 60*time.Second {
@@ -164,6 +165,38 @@ func TestExtractRateLimitInfo_AllProviders(t *testing.T) {
 			t.Errorf("GroqResetTokens = %v, want 6.566s", info.GroqResetTokens)
 		}
 	})
+
+	// Groq sends both reset headers on every answer: reset-requests is about
+	// the day, reset-tokens about the minute. Only the limit that is used up
+	// says how long to wait.
+	for _, c := range []struct {
+		name                        string
+		retryAfter                  string
+		requestsLeft, requestsReset string
+		tokensLeft, tokensReset     string
+		want                        time.Duration
+	}{
+		{"retry_after_beats_the_daily_reset", "2", "900", "1h0m0s", "0", "2s", 2 * time.Second},
+		{"tokens_used_up", "", "900", "1h0m0s", "0", "7.66s", 7660 * time.Millisecond},
+		{"requests_used_up", "", "0", "1h0m0s", "17997", "7.66s", time.Hour},
+		{"both_used_up", "", "0", "1h0m0s", "0", "7.66s", time.Hour},
+		{"nothing_used_up", "", "900", "1h0m0s", "17997", "7.66s", 0},
+	} {
+		t.Run("groq_"+c.name, func(t *testing.T) {
+			h := http.Header{}
+			if c.retryAfter != "" {
+				h.Set("Retry-After", c.retryAfter)
+			}
+			h.Set("x-ratelimit-remaining-requests", c.requestsLeft)
+			h.Set("x-ratelimit-reset-requests", c.requestsReset)
+			h.Set("x-ratelimit-remaining-tokens", c.tokensLeft)
+			h.Set("x-ratelimit-reset-tokens", c.tokensReset)
+			info := ExtractRateLimitInfo("groq", h, nil)
+			if got := time.Duration(info.RetryAfterMs) * time.Millisecond; got != c.want {
+				t.Errorf("wait = %s, want %s", got, c.want)
+			}
+		})
+	}
 
 	t.Run("mistral_retry_after", func(t *testing.T) {
 		h := http.Header{}
