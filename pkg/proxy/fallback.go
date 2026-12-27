@@ -401,12 +401,12 @@ func (fc *FallbackChain) attempt(ctx context.Context, providerID, modelID string
 	if providerCfg == nil {
 		return attemptResult{outcome: outSkipProvider}
 	}
+	// A skip for a cooldown is not logged: the start of the cooldown was, and
+	// it would repeat on every request until the end.
 	if fc.RateLimiter.IsOnCooldown(providerID) {
-		log.Printf("fallback: %s on cooldown — skipping provider", providerID)
 		return attemptResult{outcome: outSkipProvider}
 	}
 	if fc.RateLimiter.IsOnCooldown(providerID + "/" + modelID) {
-		log.Printf("fallback: %s/%s on cooldown — skipping model", providerID, modelID)
 		return attemptResult{outcome: outSkipModel}
 	}
 
@@ -464,7 +464,6 @@ func (fc *FallbackChain) attempt(ctx context.Context, providerID, modelID string
 		if fc.allKeysRejected(providerID, numSlots, len(keys)) {
 			return attemptResult{outcome: outSkipProvider}
 		}
-		log.Printf("fallback: %s/%s rate limited on every key — skipping model", providerID, modelID)
 		return attemptResult{outcome: outSkipModel}
 	}
 	return last

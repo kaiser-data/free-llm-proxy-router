@@ -481,7 +481,7 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 		ErrorLog:           conf.errorLog,
 	}
 
-	found := false
+	found, called := false, false
 	var silent silentCalls
 	est := estimateTokens(req.Messages)
 	for _, e := range cat.Entries {
@@ -493,6 +493,7 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 		// buildBody (max_tokens_cap, service_tier) and accounting.
 		res := chain.attempt(r.Context(), e.ProviderID, e.ModelID, chain.buildBody(e.ProviderID, raw, e.ModelID), est)
 		silent.note(chain, e.ProviderID, e.ModelID, res)
+		called = called || res.calls > 0
 		if res.err != nil {
 			break // request deadline or client gone; the chain below answers 503
 		}
@@ -521,8 +522,12 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 			fmt.Sprintf("model %q not found in free catalog", req.Model))
 		return
 	}
-	// Model found but all direct attempts failed — fall back to strategy chain.
-	log.Printf("direct route: all providers failed for %q — falling back to strategy chain", req.Model)
+	// Model found but no direct attempt answered — fall back to strategy chain.
+	if called {
+		log.Printf("direct route: all providers failed for %q — falling back to strategy chain", req.Model)
+	} else {
+		log.Printf("direct route: %q is resting or has no API key — using strategy chain", req.Model)
+	}
 	req.Model = ""
 	raw["model"] = ""
 	if len(silent.calls) > 0 {
