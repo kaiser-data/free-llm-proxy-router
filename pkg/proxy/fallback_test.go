@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -812,5 +813,52 @@ func TestFallbackChain_MaxAttempts(t *testing.T) {
 				t.Errorf("upstream calls = %d, want %d", n, tc.wantCalls)
 			}
 		})
+	}
+}
+
+// When OpenRouter's models[] call fails because of the models (retired, rate
+// limited upstream, empty answer), the openrouter/free router can still find
+// one that answers. Only a failure of the provider itself rules it out.
+func TestFallbackChain_OpenRouterLastResortAfterModelFailure(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		want   string // models asked, in order
+	}{
+		{"404", 404, `{"error":{"message":"No endpoints found"}}`, "a:free,openrouter/free"},
+		{"upstream 429", 429, `{"error":{"message":"Provider returned error"}}`, "a:free,openrouter/free"},
+		{"empty answer", 200, `{"model":"a:free","choices":[{"message":{"content":""},"finish_reason":"stop"}]}`, "a:free,openrouter/free"},
+		{"key rejected", 401, `{"error":{"message":"No auth credentials found"}}`, "a:free"},
+	}
+	for _, c := range cases {
+		for _, perProvider := range []int{0, 1, 3} {
+			t.Run(fmt.Sprintf("%s, %d models per provider", c.name, perProvider), func(t *testing.T) {
+				var asked []string
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					var body map[string]any
+					json.NewDecoder(r.Body).Decode(&body)
+					m, _ := body["model"].(string)
+					asked = append(asked, m)
+					if m == "openrouter/free" {
+						io.WriteString(w, okBody)
+						return
+					}
+					w.WriteHeader(c.status)
+					io.WriteString(w, c.body)
+				}))
+				defer srv.Close()
+
+				fc, _, _ := newTestChain(srv.URL, "openrouter", "a:free")
+				fc.Cfg.Fallback.MaxModelsPerProvider = perProvider
+				resp, err := fc.Execute(context.Background(), hiReq())
+				if got := strings.Join(asked, ","); got != c.want {
+					t.Errorf("asked %s, want %s", got, c.want)
+				}
+				if answered := err == nil && resp.StatusCode == 200; answered != strings.HasSuffix(c.want, "openrouter/free") {
+					t.Errorf("answered = %v (resp %+v, err %v)", answered, resp, err)
+				}
+			})
+		}
 	}
 }

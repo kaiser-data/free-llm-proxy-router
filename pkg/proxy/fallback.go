@@ -280,8 +280,10 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 			}
 		}
 		// outModelFail / outEmpty / outSilent: try the provider's next model.
+		// OpenRouter has had its one models[] call; it does not count as failed,
+		// so that openrouter/free below can still answer.
 		providerTries[r.ProviderID]++
-		if r.ProviderID == "openrouter" || providerTries[r.ProviderID] >= maxPerProvider {
+		if r.ProviderID != "openrouter" && providerTries[r.ProviderID] >= maxPerProvider {
 			failedProviders[r.ProviderID] = true
 		}
 	}
