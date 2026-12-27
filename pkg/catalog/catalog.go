@@ -175,8 +175,8 @@ func (c *Catalog) FreeEntries() []CatalogEntry {
 
 // KeepUnscanned copies entries from prev for every provider that has no
 // entries in c (scan failed, key missing, provider down). It returns the IDs
-// of the providers that were carried forward. Used by scheduled scans that may
-// not have keys for every provider, so a partial scan never wipes models.
+// of the providers that were carried forward. Every scan uses it, so that a
+// partial one (outage, missing key) never wipes models.
 // Providers in c.NoFreeModels are not carried forward: their scan worked.
 func (c *Catalog) KeepUnscanned(prev *Catalog) []string {
 	if prev == nil {

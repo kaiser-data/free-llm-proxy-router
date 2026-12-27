@@ -24,6 +24,7 @@ func TestRescanCatalog_FailedProviderKeepsPreviousEntries(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "catalog.json")
 	prev := &catalog.Catalog{Version: 1, Entries: []catalog.CatalogEntry{
 		{ProviderID: "cerebras", ModelID: "llama-old", IsFree: true},
+		{ProviderID: "cerebras", ModelID: "llama-new", IsFree: true, ContextWindow: 8192},
 		{ProviderID: "mistral", ModelID: "mistral-small", IsFree: true},
 	}}
 	if err := catalog.Save(prev, path); err != nil {
@@ -49,8 +50,44 @@ func TestRescanCatalog_FailedProviderKeepsPreviousEntries(t *testing.T) {
 	if !have["cerebras/llama-new"] || have["cerebras/llama-old"] {
 		t.Errorf("cerebras should be replaced by the new scan: %v", have)
 	}
+	// The provider's own list has no window; the scan must not lose the one
+	// that free-llm-scan update filled in.
+	if e := got.Find("cerebras", "llama-new"); e != nil && e.ContextWindow != 8192 {
+		t.Errorf("window of llama-new = %d after the scan, want 8192", e.ContextWindow)
+	}
 	if !have["mistral/mistral-small"] {
 		t.Errorf("mistral scan failed, its previous entries must be kept: %v", have)
+	}
+}
+
+// Without a catalog of its own the proxy runs on the bundled one, so a first
+// scheduled scan must keep that one's entries for a provider that is down.
+func TestRescanCatalog_FirstScanKeepsBundledEntries(t *testing.T) {
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer down.Close()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	orig := cfgFile
+	t.Cleanup(func() { cfgFile = orig })
+	cfgFile = filepath.Join(dir, "config.yaml")
+	bundled := &catalog.Catalog{Version: 1, Entries: []catalog.CatalogEntry{{ProviderID: "groq2", ModelID: "m", IsFree: true}}}
+	if err := catalog.Save(bundled, filepath.Join(dir, "catalog.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(dir, "own", "catalog.json")
+	if err := rescanCatalog(context.Background(), []config.ProviderConfig{{ID: "groq2", BaseURL: down.URL, Enabled: true}}, path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := catalog.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Entries) != 1 {
+		t.Errorf("own catalog has %d entries after the scan, want the 1 bundled entry", len(got.Entries))
 	}
 }
 
