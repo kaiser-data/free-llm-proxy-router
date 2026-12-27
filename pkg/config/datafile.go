@@ -6,7 +6,7 @@ import (
 )
 
 // FindDataFile locates a bundled data file (families.yaml, capabilities.yaml,
-// refresh-prompt.txt, …) so the binaries work when run from any directory.
+// catalog.json, …) so the binaries work when run from any directory.
 //
 // Search order, first existing file wins:
 //  1. ./configs/<name>              (running from a source checkout)

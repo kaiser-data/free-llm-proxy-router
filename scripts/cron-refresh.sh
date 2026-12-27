@@ -29,12 +29,7 @@ log "Running provider scan..."
 "$SCAN_BIN" update 2>&1 | tee -a "$LOG_FILE"
 log "Scan complete"
 
-# 2. LLM-powered diff refresh
-log "Running LLM refresh..."
-"$SCAN_BIN" refresh-llm 2>&1 | tee -a "$LOG_FILE"
-log "LLM refresh complete"
-
-# 3. Copy updated catalog into the repo and push
+# 2. Copy updated catalog into the repo and push
 log "Pushing catalog to git..."
 cp "$CATALOG_SRC" "$CATALOG_DEST"
 cd "$REPO_DIR"

@@ -18,7 +18,6 @@ import (
 type Config struct {
 	Proxy     ProxyConfig      `mapstructure:"proxy"`
 	Catalog   CatalogConfig    `mapstructure:"catalog"`
-	Refresh   RefreshConfig    `mapstructure:"refresh"`
 	Fallback  FallbackConfig   `mapstructure:"fallback"`
 	Providers []ProviderConfig `mapstructure:"providers"`
 }
@@ -108,16 +107,6 @@ type GitSyncConfig struct {
 	// Replica role (all other machines):
 	RemoteURL    string `mapstructure:"remote_url"`
 	PullInterval string `mapstructure:"pull_interval"`
-}
-
-// RefreshConfig holds the LLM-powered refresh settings.
-type RefreshConfig struct {
-	Model       string `mapstructure:"model"`
-	Provider    string `mapstructure:"provider"`
-	Schedule    string `mapstructure:"schedule"`
-	PromptFile  string `mapstructure:"prompt_file"`
-	WebSearch   bool   `mapstructure:"web_search"`
-	OutputMerge string `mapstructure:"output_merge"`
 }
 
 // FallbackConfig controls retry and fallback behaviour.
@@ -298,8 +287,6 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("fallback.max_models_per_provider", 3)
 	v.SetDefault("fallback.cerebras_request_spacing_ms", 100)
 	v.SetDefault("fallback.request_timeout", "90s")
-	v.SetDefault("refresh.schedule", "weekly")
-	v.SetDefault("refresh.output_merge", "conservative")
 }
 
 // expandHome replaces a leading ~ with the user's home directory.

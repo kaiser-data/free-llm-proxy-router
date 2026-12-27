@@ -36,7 +36,7 @@ func loadConfig() (*config.Config, error) {
 	return cfg, nil
 }
 
-// loadCatalogForRead loads the catalog for read operations (probe, refresh, export),
+// loadCatalogForRead loads the catalog for read operations (probe, export),
 // applying the legacy fallback only when the configured path is the default one.
 func loadCatalogForRead(cfg *config.Config) (*catalog.Catalog, error) {
 	readPath := config.CatalogReadPath(cfg.Catalog.Path, cfgFile)
@@ -54,7 +54,6 @@ func main() {
 	root.AddCommand(
 		updateCmd(),
 		probeCmd(),
-		refreshLLMCmd(),
 		exportMDCmd(),
 	)
 
@@ -253,54 +252,6 @@ func probeCmd() *cobra.Command {
 				return fmt.Errorf("saving catalog: %w", err)
 			}
 			log.Printf("probe: updated %d entries", updated)
-			return nil
-		},
-	}
-}
-
-// refreshLLMCmd uses an LLM to diff the catalog against live provider info.
-func refreshLLMCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "refresh-llm",
-		Short: "Use LLM to check for free tier changes and update catalog diff",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := loadConfig()
-			if err != nil {
-				return err
-			}
-			cat, err := loadCatalogForRead(cfg)
-			if err != nil {
-				return fmt.Errorf("loading catalog: %w", err)
-			}
-
-			promptFile := cfg.Refresh.PromptFile
-			if promptFile == "" {
-				promptFile = config.FindDataFile("refresh-prompt.txt", cfgFile)
-			}
-
-			refresher := &scan.LLMRefresher{
-				Client:     &http.Client{Timeout: 60 * time.Second},
-				PromptFile: promptFile,
-				Cfg:        &cfg.Refresh,
-			}
-
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			defer cancel()
-
-			diff, err := refresher.Refresh(ctx, cat, cfg.Providers)
-			if err != nil {
-				return fmt.Errorf("LLM refresh: %w", err)
-			}
-
-			log.Printf("refresh: changed=%d, added=%d, removed_confidence=%d",
-				len(diff.Changed), len(diff.Added), len(diff.RemovedConfidence))
-
-			scan.MergeDiff(cat, diff)
-
-			if err := catalog.Save(cat, cfg.Catalog.Path); err != nil {
-				return fmt.Errorf("saving catalog: %w", err)
-			}
-			log.Printf("refresh: catalog updated at %s", cfg.Catalog.Path)
 			return nil
 		},
 	}

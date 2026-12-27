@@ -1,6 +1,5 @@
 # free-llm-proxy-router configuration
 # IMPORTANT: Free tier limits change without notice.
-# Run: free-llm-scan refresh-llm  to update with current limits.
 # Live limits tracker: https://github.com/cheahjs/free-llm-api-resources
 #
 # Providers from "zai" onward were added from the free-llm.com list (data:
@@ -153,14 +152,6 @@ fallback:
   # model that is thinking is not cut off. 0 or unset = off.
   # Tradeoffs and how to pick a value: docs/first-token-timeout.md
   first_token_timeout: 10s
-
-refresh:
-  model: "groq/openai/gpt-oss-120b"
-  provider: "groq"
-  schedule: "weekly"
-  prompt_file: "configs/refresh-prompt.txt"
-  web_search: true
-  output_merge: "conservative"
 
 catalog:
   path: "~/.config/free-llm-proxy-router/catalog.json"
