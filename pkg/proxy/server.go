@@ -413,7 +413,8 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		if cached := s.cache.Get(raw); cached != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("X-Cache", "HIT")
-			w.Write(cached)
+			setRouteHeaders(w.Header(), &Response{UsedModel: cached.Model})
+			w.Write(cached.Body)
 			return
 		}
 	}
@@ -627,7 +628,7 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 	}
 
 	if !req.Stream && resp.StatusCode == http.StatusOK && !resp.Truncated && cacheable(raw) {
-		s.cache.Set(raw, resp.Body)
+		s.cache.Set(raw, resp.Body, resp.UsedModel)
 	}
 
 	copyUpstreamHeaders(w.Header(), resp.Header)
