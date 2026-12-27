@@ -168,3 +168,37 @@ func TestUpdate_ProviderDownKeepsItsModels(t *testing.T) {
 		})
 	}
 }
+
+// When models.dev is not asked or does not answer, the details it filled in
+// before stay. When it answers, only its current data counts, so a wrong old
+// window does not live on.
+func TestUpdate_KeepsDetailsWithoutModelsDev(t *testing.T) {
+	up := func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"data":[{"id":"m"}]}`)) }
+	list := []catalog.CatalogEntry{{ProviderID: "alpha", ModelID: "m", IsFree: true, ContextWindow: 8192, Metadata: map[string]any{scan.MetaToolCall: false}}}
+	orig := enrichFn
+	t.Cleanup(func() { enrichFn = orig })
+	cases := []struct {
+		name   string
+		err    error
+		args   []string
+		window int
+	}{
+		{"models.dev down", errors.New("offline"), nil, 8192},
+		{"--no-enrich", nil, []string{"--no-enrich"}, 8192},
+		{"models.dev answers and no longer lists the model", nil, nil, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			enrichFn = func(context.Context, *http.Client, []catalog.CatalogEntry) (scan.EnrichResult, error) {
+				return scan.EnrichResult{}, c.err
+			}
+			got := runUpdate(t, up, list, nil, c.args...)
+			if len(got) != 1 || got[0].ContextWindow != c.window {
+				t.Fatalf("catalog = %+v, want one entry with window %d", got, c.window)
+			}
+			if _, has := got[0].Metadata[scan.MetaToolCall]; has != (c.window > 0) {
+				t.Errorf("tool_call kept = %v, want %v", has, c.window > 0)
+			}
+		})
+	}
+}

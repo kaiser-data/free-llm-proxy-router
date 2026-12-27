@@ -24,6 +24,7 @@ func TestRescanCatalog_FailedProviderKeepsPreviousEntries(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "catalog.json")
 	prev := &catalog.Catalog{Version: 1, Entries: []catalog.CatalogEntry{
 		{ProviderID: "cerebras", ModelID: "llama-old", IsFree: true},
+		{ProviderID: "cerebras", ModelID: "llama-new", IsFree: true, ContextWindow: 8192},
 		{ProviderID: "mistral", ModelID: "mistral-small", IsFree: true},
 	}}
 	if err := catalog.Save(prev, path); err != nil {
@@ -48,6 +49,11 @@ func TestRescanCatalog_FailedProviderKeepsPreviousEntries(t *testing.T) {
 	}
 	if !have["cerebras/llama-new"] || have["cerebras/llama-old"] {
 		t.Errorf("cerebras should be replaced by the new scan: %v", have)
+	}
+	// The provider's own list has no window; the scan must not lose the one
+	// that free-llm-scan update filled in.
+	if e := got.Find("cerebras", "llama-new"); e != nil && e.ContextWindow != 8192 {
+		t.Errorf("window of llama-new = %d after the scan, want 8192", e.ContextWindow)
 	}
 	if !have["mistral/mistral-small"] {
 		t.Errorf("mistral scan failed, its previous entries must be kept: %v", have)

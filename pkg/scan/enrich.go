@@ -356,6 +356,34 @@ func FillCapabilities(entries []catalog.CatalogEntry, idx capIndex) (tools, visi
 	return tools, vision
 }
 
+// KeepDetails fills missing context windows, tool-calling and image-input
+// support from the same model's entry in prev (may be nil). It is for scans
+// that did not get them from models.dev: the download needs about 20 MB of
+// memory, too much for the scan inside the proxy.
+func KeepDetails(entries []catalog.CatalogEntry, prev *catalog.Catalog) {
+	if prev == nil {
+		return
+	}
+	for i := range entries {
+		e := &entries[i]
+		old := prev.Find(e.ProviderID, e.ModelID)
+		if old == nil {
+			continue
+		}
+		if e.ContextWindow == 0 {
+			e.ContextWindow = old.ContextWindow
+		}
+		_, listed := e.Metadata["supported_parameters"]
+		for _, k := range [...]string{MetaToolCall, MetaVision} {
+			v, had := old.Metadata[k]
+			_, has := e.Metadata[k]
+			if had && !has && !(listed && k == MetaToolCall) {
+				setMeta(e, k, v)
+			}
+		}
+	}
+}
+
 func setMeta(e *catalog.CatalogEntry, k string, v any) {
 	if e.Metadata == nil {
 		e.Metadata = make(map[string]any, 2)

@@ -326,3 +326,38 @@ func TestFillCapabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepDetails(t *testing.T) {
+	prev := &catalog.Catalog{Entries: []catalog.CatalogEntry{
+		{ProviderID: "alpha", ModelID: "m", ContextWindow: 8192, Metadata: map[string]any{MetaToolCall: false, MetaVision: true, "owned_by": "old"}},
+		{ProviderID: "beta", ModelID: "other", ContextWindow: 4096},
+	}}
+	cases := []struct {
+		name string
+		in   catalog.CatalogEntry
+		want catalog.CatalogEntry
+	}{
+		{"missing details come back",
+			catalog.CatalogEntry{ProviderID: "alpha", ModelID: "m"},
+			catalog.CatalogEntry{ProviderID: "alpha", ModelID: "m", ContextWindow: 8192, Metadata: map[string]any{MetaToolCall: false, MetaVision: true}}},
+		{"what the new scan says wins",
+			catalog.CatalogEntry{ProviderID: "alpha", ModelID: "m", ContextWindow: 32768, Metadata: map[string]any{MetaToolCall: true, MetaVision: false}},
+			catalog.CatalogEntry{ProviderID: "alpha", ModelID: "m", ContextWindow: 32768, Metadata: map[string]any{MetaToolCall: true, MetaVision: false}}},
+		{"supported_parameters beats an old tool_call",
+			catalog.CatalogEntry{ProviderID: "alpha", ModelID: "m", ContextWindow: 1, Metadata: map[string]any{"supported_parameters": "x"}},
+			catalog.CatalogEntry{ProviderID: "alpha", ModelID: "m", ContextWindow: 1, Metadata: map[string]any{"supported_parameters": "x", MetaVision: true}}},
+		{"same model at another provider stays unknown",
+			catalog.CatalogEntry{ProviderID: "beta", ModelID: "m"},
+			catalog.CatalogEntry{ProviderID: "beta", ModelID: "m"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := []catalog.CatalogEntry{c.in}
+			KeepDetails(got, prev)
+			if !reflect.DeepEqual(got[0], c.want) {
+				t.Errorf("got %+v, want %+v", got[0], c.want)
+			}
+		})
+	}
+	KeepDetails([]catalog.CatalogEntry{{ProviderID: "alpha", ModelID: "m"}}, nil) // no previous catalog
+}

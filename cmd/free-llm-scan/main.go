@@ -122,7 +122,9 @@ func updateCmd() *cobra.Command {
 			correlated := scan.Correlate(cat.Entries)
 			log.Printf("scan: found %d model families across %d entries", len(correlated), len(cat.Entries))
 
-			enrichCatalog(ctx, cat.Entries, noEnrich)
+			if !enrichCatalog(ctx, cat.Entries, noEnrich) {
+				scan.KeepDetails(cat.Entries, existing)
+			}
 
 			if err := catalog.Save(cat, cfg.Catalog.Path); err != nil {
 				return fmt.Errorf("saving catalog: %w", err)
@@ -155,19 +157,22 @@ var enrichFn = scan.EnrichFromModelsDev
 // as unknown-window last resorts. Matching is conservative — the model-name
 // segment (the part of the ID after the namespace) must exist in models.dev;
 // unmatched entries stay 0. Tool-calling and image-input support are filled
-// into entry metadata the same way (see scan.FillCapabilities). A models.dev outage never fails the scan, and
-// skip (--no-enrich) leaves the entries as the providers reported them.
-func enrichCatalog(ctx context.Context, entries []catalog.CatalogEntry, skip bool) {
+// into entry metadata the same way (see scan.FillCapabilities). It reports
+// whether models.dev answered: an outage never fails the scan, and skip
+// (--no-enrich) does not ask.
+func enrichCatalog(ctx context.Context, entries []catalog.CatalogEntry, skip bool) bool {
 	if skip {
-		log.Printf("enrich: skipped (--no-enrich)")
-		return
+		log.Printf("enrich: skipped (--no-enrich) — keeping known details")
+		return false
 	}
-	if res, err := enrichFn(ctx, nil, entries); err != nil {
-		log.Printf("enrich: models.dev unavailable (non-fatal): %v", err)
-	} else {
-		log.Printf("enrich: filled from models.dev: %d context windows, %d tool-calling, %d image-input",
-			res.ContextWindows, res.ToolCall, res.Vision)
+	res, err := enrichFn(ctx, nil, entries)
+	if err != nil {
+		log.Printf("enrich: models.dev unavailable (non-fatal), keeping known details: %v", err)
+		return false
 	}
+	log.Printf("enrich: filled from models.dev: %d context windows, %d tool-calling, %d image-input",
+		res.ContextWindows, res.ToolCall, res.Vision)
+	return true
 }
 
 // checkScanTargets refuses a scan that cannot find anything, instead of

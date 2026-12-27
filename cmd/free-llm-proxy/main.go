@@ -275,5 +275,6 @@ func rescanCatalog(ctx context.Context, providers []config.ProviderConfig, path 
 	if kept := newCat.KeepUnscanned(existing); len(kept) > 0 {
 		log.Printf("scan: no results from %v — kept their previous entries", kept)
 	}
+	scan.KeepDetails(newCat.Entries, existing)
 	return catalog.Save(newCat, path)
 }
