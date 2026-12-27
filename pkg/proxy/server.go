@@ -503,10 +503,12 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 				return
 			}
 			if req.Stream {
+				setRouteHeaders(w.Header(), resp)
 				writeCompletionAsSSE(w, resp.Body)
 				return
 			}
 			copyUpstreamHeaders(w.Header(), resp.Header)
+			setRouteHeaders(w.Header(), resp)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(resp.StatusCode)
 			w.Write(resp.Body)

@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"time"
@@ -23,14 +24,19 @@ func authMiddleware(token string, next http.Handler) http.Handler {
 	})
 }
 
-// loggingMiddleware logs request method, path, status, and duration.
+// loggingMiddleware logs request method, path, status, duration and, for a
+// chat answer, the model that gave it (X-Used-Model).
 // It does NOT log Authorization headers, request bodies, or API keys.
 func loggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rw := &responseWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rw, r)
-		log.Printf("%s %s %d %v", r.Method, r.URL.Path, rw.status, time.Since(start))
+		model := ""
+		if m := w.Header().Get("X-Used-Model"); m != "" {
+			model = fmt.Sprintf(" model=%q", m) // quoted: the provider chose the name
+		}
+		log.Printf("%s %s %d %v%s", r.Method, r.URL.Path, rw.status, time.Since(start), model)
 	})
 }
 
