@@ -36,6 +36,8 @@ type Server struct {
 	// signatures caches Gemini tool-call thought signatures across requests;
 	// see gemini_signatures.go.
 	signatures *thoughtSignatureCache
+	stats      stats // see stats.go
+	started    time.Time
 }
 
 // configState pairs a config with the filters built from it. They are stored
@@ -124,6 +126,7 @@ func NewServer(
 		geminiTracker:      geminiTracker,
 		reliabilityTracker: reliabilityTracker,
 		signatures:         newThoughtSignatureCache(),
+		started:            time.Now(),
 	}
 	if err := s.UpdateConfig(cfg); err != nil {
 		return nil, err
@@ -229,6 +232,7 @@ func (s *Server) Start(ctx context.Context) error {
 	mux.HandleFunc("/v1/chat/completions", s.handleChatCompletions)
 	mux.HandleFunc("/v1/models", s.handleModels)
 	mux.HandleFunc("/v1/completions", s.handleCompletions)
+	mux.HandleFunc("/stats", s.handleStats)
 	// Health check
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -349,6 +353,8 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.stats.requests.Add(1)
+
 	req := Request{Raw: raw}
 	if m, ok := raw["model"].(string); ok {
 		req.Model = m
@@ -411,6 +417,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	useCache := !req.Stream && cacheable(raw)
 	if useCache {
 		if cached := s.cache.Get(raw); cached != nil {
+			s.stats.cacheHits.Add(1)
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("X-Cache", "HIT")
 			setRouteHeaders(w.Header(), &Response{UsedModel: cached.Model})
@@ -479,6 +486,7 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 		Stream:             req.Stream,
 		Signatures:         s.signatures,
 		ErrorLog:           conf.errorLog,
+		Stats:              &s.stats,
 	}
 
 	found, calls := false, 0
@@ -500,6 +508,7 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 		if res.outcome == outSuccess {
 			resp := res.resp
 			resp.Attempts = calls
+			s.stats.done(resp)
 			if resp.stream != nil {
 				writeUpstreamStream(w, resp)
 				return
@@ -519,6 +528,7 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 		// Any other outcome — try the next catalog entry.
 	}
 	if !found {
+		s.stats.errors.Add(1)
 		writeError(w, http.StatusNotFound, "invalid_request_error", "model_not_found",
 			fmt.Sprintf("model %q not found in free catalog", req.Model))
 		return
@@ -598,11 +608,15 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 		Stream:             req.Stream,
 		Signatures:         s.signatures,
 		ErrorLog:           conf.errorLog,
+		Stats:              &s.stats,
 	}
 
 	// Streaming requests go upstream as SSE; the chain still falls back on
 	// anything that fails before the first content chunk (see peekStream).
 	resp, err := chain.Execute(r.Context(), req)
+	if err != nil {
+		s.stats.errors.Add(1) // answered below with a 400 or a 503
+	}
 	if errors.Is(err, strategy.ErrNoCandidates) {
 		// No model can take this request (too long, needs tools): a retry
 		// would fail the same way, so this is the client's 400, not a 503.
@@ -627,6 +641,7 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 	}
 
 	resp.Attempts += req.directCalls
+	s.stats.done(resp)
 	if resp.stream != nil {
 		writeUpstreamStream(w, resp)
 		return
