@@ -219,6 +219,10 @@ type Config struct {
 	Agents map[string]AgentConfig `yaml:"agents"`
 	// Metrics maps metric names to metric configs.
 	Metrics map[string]MetricConfig `yaml:"metrics"`
+
+	// presets replace built-in presets (see ConfigFor). Unlike Selectors they
+	// are not the user's own, so an unused one is no warning.
+	presets map[string]SelectorEntry
 }
 
 // Validate checks the config for structural errors.
@@ -264,14 +268,15 @@ func BuiltinPresets() map[string]SelectorEntry {
 		// Coding: 1.0 for explicit code cap, 1.5 for inferred code cap, else 2 + 1000/(ParamsB+1)
 		"coding":      {Expr: `HasCap(Caps, "code") ? (HasExplicitCodeCap(Caps) ? 1.0 : 1.5) : 2 + 1000/(ParamsB+1)`},
 		"performance": {Expr: `-ParamsB`},
-		// Volume: Gemini flash-lite (highest RPD) first, other Gemini flash, any Gemini, Groq,
-		// OpenRouter, then everything else by size.
-		"volume":       {Expr: `Provider == "gemini" ? (ModelID contains "flash-lite" ? 1.0 : (ModelID contains "flash" ? 2.0 : 3.0)) : (Provider == "groq" ? 4.0 : (Provider == "openrouter" ? 5.0 : 6.0 + ParamsB/1000.0))`},
-		"balanced":     {Expr: `TierScore(ParamsB)`},
-		"small":        {Expr: `TierScore(ParamsB)`},
-		"tiny":         {Expr: `ParamsB < 3 ? ParamsB : ParamsB + 10`},
-		"long_context": {Expr: `ContextTier(Context)`},
-		"parallel":     {Expr: `ProviderSpeedScore(Provider) * 1000 + ParamsB`},
+		"volume":      volumePreset("gemini-2.0-flash-lite"),
+		"balanced":    {Expr: `TierScore(ParamsB)`},
+		// Small: 3-13B, then below 3B, then 14-79B and unknown sizes, then larger; Cerebras and Groq
+		// first within a class.
+		"small": {Expr: `(ParamsB >= 80 ? 4.0 : (ParamsB >= 14 || ParamsB == 0 ? 3.0 : (ParamsB >= 3 ? 1.0 : 2.0))) - (Provider == "cerebras" ? 0.3 : (Provider == "groq" ? 0.2 : 0.0))`},
+		// Tiny: below 3B, smallest first; an unknown size counts as 2B.
+		"tiny":         {Expr: `ParamsB == 0 ? 2.0 : (ParamsB < 3 ? ParamsB : ParamsB + 10)`},
+		"long_context": longContextPreset(0),
+		"parallel":     {Expr: `ProviderSpeedScore(Provider) * 1000 + (ParamsB > 0 ? ParamsB : 100.0)`},
 		"reliable":     {Expr: `1 - SuccessRate`},
 		"similar":      {Expr: `5.0`},
 	}

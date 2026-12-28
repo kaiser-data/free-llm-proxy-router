@@ -76,3 +76,31 @@ func BenchmarkChatCompletions_Buffered(b *testing.B) {
 		}
 	}
 }
+
+// The cases where the ranking kept between requests helps less: a provider's
+// success rate that changes on every request, tools (the filter leaves some
+// models out), and a selector that reads the prompt size.
+func BenchmarkRank(b *testing.B) {
+	s := benchServer(b, 3000)
+	free := s.catalog.Load().free
+	some := append([]catalog.CatalogEntry(nil), free[:len(free)/2]...)
+	for _, c := range []struct {
+		name, agent string
+		list        []catalog.CatalogEntry
+		before      func(i int, r *selector.Request)
+	}{
+		{"unchanged", "default", free, func(int, *selector.Request) {}},
+		{"filtered", "default", some, func(int, *selector.Request) {}},
+		{"success rate changes", "default", free, func(i int, _ *selector.Request) { s.reliabilityTracker.Record("cerebras", i%2 == 0) }},
+		{"prompt size changes", "long_context", free, func(i int, r *selector.Request) { r.EstimatedPromptTokens = 1000 + i }},
+	} {
+		b.Run(c.name, func(b *testing.B) {
+			b.ReportAllocs()
+			var req selector.Request
+			for i := 0; i < b.N; i++ {
+				c.before(i, &req)
+				s.engine.Rank(c.agent, req, c.list)
+			}
+		})
+	}
+}

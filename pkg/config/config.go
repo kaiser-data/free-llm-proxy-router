@@ -307,7 +307,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("fallback.retry_on_429", true)
 	v.SetDefault("fallback.retry_on_5xx", true)
 	v.SetDefault("fallback.max_attempts", 5)
-	v.SetDefault("fallback.min_providers", 3)
+	v.SetDefault("fallback.min_providers", 0)
 	v.SetDefault("fallback.max_models_per_provider", 3)
 	v.SetDefault("fallback.cerebras_request_spacing_ms", 100)
 	v.SetDefault("fallback.request_timeout", "90s")

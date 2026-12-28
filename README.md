@@ -85,7 +85,7 @@ This proxy does that once, locally, for every tool you use.
    | timeout or connection error | moves on and lowers that provider's reliability score |
    | `200` with no content | tries another model; an empty reply cut off by `max_tokens` is kept only as a last resort |
 4. **The first good answer** goes back to your tool. With `stream: true` the provider's own SSE stream is passed through token by token: the chain still falls back on anything that fails before the first content chunk (an error status, an error event, an empty stream, a dropped connection), then commits to that provider.
-5. **If every free model fails**, `fallback.max_attempts` upstream calls have failed (default 5; `0` means no cap, so every ranked provider is tried; each provider gets at most `fallback.max_models_per_provider` models, default 3, `0` for all of them); the cap never ends a request before `fallback.min_providers` different providers (default 3) had a turn, so one failing provider cannot use up the budget, or `fallback.request_timeout` (90 s) passes, you get `503` with a `Retry-After` header, never a fake answer. If the request itself was rejected (`400`/`413`/`422`) by every provider that was called, and none was merely skipped for a cooldown (or two different providers rejected it), you get that error instead, since retrying would not help.
+5. **If every free model fails**, `fallback.max_attempts` upstream calls have failed (default 5; `0` means no cap, so every ranked provider is tried; each provider gets at most `fallback.max_models_per_provider` models, default 3, `0` for all of them; with `fallback.min_providers: N`, off by default, providers not tried yet still get one model each after that, until N providers were tried), or `fallback.request_timeout` (90 s) passes, you get `503` with a `Retry-After` header, never a fake answer. If the request itself was rejected (`400`/`413`/`422`) by every provider that was called, and none was merely skipped for a cooldown (or two different providers rejected it), you get that error instead, since retrying would not help.
 
 ## Why not a full AI gateway?
 
@@ -239,12 +239,12 @@ Put a strategy name in the `model` field, or set the default in `config.yaml`:
 | `speed` | fastest providers first (Cerebras, Groq) | chat, autocomplete |
 | `volume` | highest daily request limits | batch jobs |
 | `coding` | models with code capability | coding agents |
-| `long_context` | largest context window first | long documents |
+| `long_context` | largest context window first (small prompts can rank quality-first, off by default) | long documents |
 | `balanced` | 14–79B models | quality per token |
 | `small` / `tiny` | 3–13B / under 3B models | low latency |
 | `reliable` | highest measured success rate | unattended scripts |
 | `economical` | recharging free tiers before credit-based ones | saving credits |
-| `similar` | neutral ranking; write a selector with `Family` to prefer one family | consistency |
+| `similar` | the same model family as a reference model | consistency |
 | `parallel` | the fastest model of each of the `fan_out` fastest providers, tried in turn | spreading load across providers |
 
 ### Selectors: write your own strategy
@@ -272,9 +272,11 @@ agents:
     parallel: 3                  # best model of each of the 3 best providers
 ```
 
-If `agents.default` is missing, it ranks with `proxy.strategy`. The full reference of every variable (with type, unit, where it is available and what zero means) and every function (`HasCap`, `Known`, `Clamp`, `Hour`, `Weekday`, `ProviderSpeedScore`, ...) is in [docs/selectors.md](docs/selectors.md), generated from the code (`make docs`). Errors (unknown field, bad expression, a field not valid in that context, unknown YAML key) stop startup and name the agent or selector; a bad config on hot reload is rejected and the old one keeps running.
+If `agents.default` is missing, it ranks with `proxy.strategy`. The full reference of every variable (with type, unit, where it is available and what zero means) and every function is in [docs/selectors.md](docs/selectors.md). Errors (unknown field, bad expression, a field not valid in that context, unknown YAML key) stop startup and name the agent or selector; a bad config on hot reload is rejected and the old one keeps running.
 
-`proxy.similar` and `proxy.strategy_overrides.long_context` no longer have an effect (`max_tokens_cap` and `parallel.fan_out` still do).
+The older settings of single strategies keep working (`proxy.similar`, `proxy.strategy_overrides`, a provider's `preferred_volume_model`), unless you define a selector with that strategy's name.
+
+Rankings are kept between requests: a request evaluates the expressions again only for a provider whose success rate changed, or for every model if a selector reads a request field that differs (`PromptTokens`, `Model`, ...). Prefer model and provider fields where you can.
 
 ### Metrics
 

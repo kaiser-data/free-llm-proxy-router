@@ -17,9 +17,6 @@ import (
 //   - Ties keep catalog order (the old sort was unstable).
 //   - HasExplicitCodeCap is always false: there is no enriched catalog, so
 //     "coding" scores name-inferred code models 1.5, never 1.0.
-//   - similar ignores proxy.similar.model_family (neutral 5.0); long_context
-//     has no quality/fit knobs (proxy.strategy_overrides.long_context); volume
-//     ignores providers[].preferred_volume_model. Write a selector for these.
 //
 // ensureCapabilitiesLoaded is called init-time to load capability patterns
 // required by DetectCapabilities (used by envForEntry and selector expressions like HasCap).
@@ -104,6 +101,28 @@ func TestGoldenCoding(t *testing.T) {
 		"mistral/mistral-7b",
 		"gemini/gemini-1.5-flash", "gemini/gemini-1.5-pro", "cohere/command-r",
 	})
+}
+
+// Unknown sizes: the middle for small, among the tiny ones for tiny, last for parallel.
+func TestGoldenSmallTinyParallel(t *testing.T) {
+	entries := []catalog.CatalogEntry{
+		{ProviderID: "groq", ModelID: "no-size", IsFree: true},
+		{ProviderID: "groq", ModelID: "a-70b", IsFree: true},
+		{ProviderID: "groq", ModelID: "a-8b", IsFree: true},
+		{ProviderID: "mistral", ModelID: "a-1b", IsFree: true},
+		{ProviderID: "mistral", ModelID: "a-7b", IsFree: true},
+		{ProviderID: "mistral", ModelID: "a-120b", IsFree: true},
+	}
+	e := MustDefaultEngine()
+	for preset, want := range map[string]string{
+		"small":    "groq/a-8b,mistral/a-7b,mistral/a-1b,groq/no-size,groq/a-70b,mistral/a-120b",
+		"tiny":     "mistral/a-1b,groq/no-size,mistral/a-7b,groq/a-8b,groq/a-70b,mistral/a-120b",
+		"parallel": "groq/a-8b,mistral/a-1b",
+	} {
+		if got := ids(e.Rank(preset, Request{}, entries)); got != want {
+			t.Errorf("%s:\n got %s\nwant %s", preset, got, want)
+		}
+	}
 }
 
 // The adaptive preset reads the provider success rate: a failing provider sinks.

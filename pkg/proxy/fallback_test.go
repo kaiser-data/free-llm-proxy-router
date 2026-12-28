@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -814,70 +815,72 @@ func TestFallbackChain_MaxAttempts(t *testing.T) {
 	}
 }
 
-// A provider that fails on several models must not use up max_attempts and
-// leave the request without a fallback: min_providers keeps the walk going
-// until that many providers had a turn.
-func TestFallbackChain_MinProvidersSurvivesAttemptBudget(t *testing.T) {
-	fail := func(calls *int) *httptest.Server {
-		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			*calls++
-			http.Error(w, `{"error":{"message":"model not found"}}`, http.StatusNotFound)
-		}))
-	}
-	var callsA, callsB int
-	srvA, srvB := fail(&callsA), fail(&callsB)
-	defer srvA.Close()
-	defer srvB.Close()
-	srvC := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"model":"c0","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`))
-	}))
-	defer srvC.Close()
+// min_providers: a provider that fails on several models must not use up
+// max_attempts before others had a turn. Once the budget is spent, only
+// providers not tried yet are called, one model each.
+func TestFallbackChain_MinProviders(t *testing.T) {
+	// "a" and "b" take turns in the ranking, so counting changes of provider
+	// instead of different providers would stop too early.
+	interleaved := []string{"a/1", "b/1", "a/2", "b/2", "c/ok"}
+	sameFirst := []string{"a/1", "a/2", "a/3", "a/4", "b/1", "b/2", "c/ok"}
+	for _, tc := range []struct {
+		name       string
+		ranked     []string
+		status     int // what every model but "ok" answers
+		max, min   int
+		maxPerProv int
+		cooled     string // a provider on cooldown
+		want       string // models called, in order
+		wantOK     bool
+	}{
+		{name: "off: the budget is a hard cap", ranked: sameFirst, status: 404, max: 3, want: "a/1,a/2,a/3"},
+		{name: "negative is off", ranked: sameFirst, status: 404, max: 3, min: -1, want: "a/1,a/2,a/3"},
+		{name: "one model per new provider", ranked: sameFirst, status: 404, max: 3, min: 3, want: "a/1,a/2,a/3,b/1,c/ok", wantOK: true},
+		{name: "stops once enough were tried", ranked: sameFirst, status: 404, max: 3, min: 2, want: "a/1,a/2,a/3,b/1"},
+		{name: "met within the budget", ranked: interleaved, status: 404, max: 4, min: 2, want: "a/1,b/1,a/2,b/2"},
+		{name: "counts different providers", ranked: interleaved, status: 404, max: 3, min: 3, want: "a/1,b/1,a/2,c/ok", wantOK: true},
+		{name: "all models of the first provider", ranked: sameFirst, status: 404, max: 1, min: 3, maxPerProv: -1, want: "a/1,b/1,c/ok", wantOK: true},
+		{name: "provider-level failures count", ranked: []string{"a/1", "b/1", "c/ok"}, status: 401, max: 1, min: 2, want: "a/1,b/1"},
+		{name: "a provider on cooldown does not count", ranked: sameFirst, status: 404, max: 3, min: 2, cooled: "b", want: "a/1,a/2,a/3,c/ok", wantOK: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var called []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				json.NewDecoder(r.Body).Decode(&body)
+				model, _ := body["model"].(string)
+				called = append(called, strings.Trim(r.URL.Path[:2], "/")+"/"+model)
+				if model == "ok" {
+					io.WriteString(w, okBody)
+					return
+				}
+				http.Error(w, `{"error":{"message":"no"}}`, tc.status)
+			}))
+			defer srv.Close()
 
-	run := func(minProviders int) (*Response, error) {
-		callsA, callsB = 0, 0
-		fc, _, _ := newTestChain(srvA.URL, "pa", "a0")
-		fc.Catalog = &catalog.Catalog{Entries: []catalog.CatalogEntry{
-			{ProviderID: "pa", ModelID: "a0", IsFree: true}, {ProviderID: "pa", ModelID: "a1", IsFree: true}, {ProviderID: "pa", ModelID: "a2", IsFree: true},
-			{ProviderID: "pb", ModelID: "b0", IsFree: true},
-			{ProviderID: "pc", ModelID: "c0", IsFree: true},
-		}}
-		fc.Cfg.Providers = []config.ProviderConfig{
-			{ID: "pa", BaseURL: srvA.URL, Enabled: true},
-			{ID: "pb", BaseURL: srvB.URL, Enabled: true},
-			{ID: "pc", BaseURL: srvC.URL, Enabled: true},
-		}
-		fc.Cfg.Fallback.MaxAttempts = 3
-		fc.Cfg.Fallback.MaxModelsPerProvider = 3
-		fc.Cfg.Fallback.MinProviders = minProviders
-		fc.Strategy = listStrategy{
-			{ProviderID: "pa", ModelID: "a0"}, {ProviderID: "pa", ModelID: "a1"}, {ProviderID: "pa", ModelID: "a2"},
-			{ProviderID: "pb", ModelID: "b0"},
-			{ProviderID: "pc", ModelID: "c0"},
-		}
-		fc.Catalog = &catalog.Catalog{Entries: []catalog.CatalogEntry{
-			{ProviderID: "pa", ModelID: "a0", IsFree: true}, {ProviderID: "pa", ModelID: "a1", IsFree: true}, {ProviderID: "pa", ModelID: "a2", IsFree: true},
-			{ProviderID: "pb", ModelID: "b0", IsFree: true},
-			{ProviderID: "pc", ModelID: "c0", IsFree: true},
-		}}
-		return fc.Execute(context.Background(), Request{Messages: []map[string]any{{"role": "user", "content": "hi"}}})
-	}
+			fc, rl, _ := newTestChain(srv.URL, "a", "1")
+			fc.Cfg.Fallback = config.FallbackConfig{MaxAttempts: tc.max, MinProviders: tc.min, MaxModelsPerProvider: tc.maxPerProv}
+			fc.Cfg.Providers = nil
+			for _, id := range []string{"a", "b", "c"} {
+				fc.Cfg.Providers = append(fc.Cfg.Providers, config.ProviderConfig{ID: id, BaseURL: srv.URL + "/" + id, Enabled: true})
+			}
+			if tc.cooled != "" {
+				rl.SetCooldown(tc.cooled, time.Now().Add(time.Hour))
+			}
+			var ranked listStrategy
+			for _, m := range tc.ranked {
+				p, model, _ := strings.Cut(m, "/")
+				ranked = append(ranked, selector.RankedEntry{ProviderID: p, ModelID: model})
+			}
+			fc.Strategy = ranked
 
-	// Without the guarantee, provider A's three model failures spend the budget.
-	if resp, err := run(0); err == nil {
-		resp.Close()
-		t.Fatal("min_providers=0: expected the budget to run out on provider A")
-	}
-	// With it, B and C still get their turn and C answers.
-	resp, err := run(3)
-	if err != nil {
-		t.Fatalf("min_providers=3: %v", err)
-	}
-	defer resp.Close()
-	if resp.Provider != "pc" {
-		t.Errorf("answered by %q, want pc", resp.Provider)
-	}
-	if callsA != 3 || callsB != 1 {
-		t.Errorf("calls A=%d B=%d, want 3 and 1", callsA, callsB)
+			_, err := fc.Execute(context.Background(), hiReq())
+			if got := strings.Join(called, ","); got != tc.want {
+				t.Errorf("called %s, want %s", got, tc.want)
+			}
+			if (err == nil) != tc.wantOK {
+				t.Errorf("err = %v, want success %v", err, tc.wantOK)
+			}
+		})
 	}
 }

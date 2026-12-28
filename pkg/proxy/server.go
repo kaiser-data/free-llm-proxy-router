@@ -126,7 +126,7 @@ func (s *Server) UpdateConfig(cfg *config.Config) error {
 	// does not compile rejects the whole reload and the engine keeps serving
 	// the previous one.
 	if s.engine != nil {
-		scfg, err := selector.BuildConfig(cfg.File, cfg.Proxy.Strategy)
+		scfg, err := selector.ConfigFor(cfg)
 		if err != nil {
 			return err
 		}
@@ -199,7 +199,11 @@ func preResolveProviders(hosts []string) {
 
 // UpdateCatalog hot-reloads the model catalog.
 func (s *Server) UpdateCatalog(cat *catalog.Catalog) {
-	s.catalog.Store(newCatalogSnapshot(cat))
+	snap := newCatalogSnapshot(cat)
+	if s.engine != nil {
+		s.engine.SetCatalog(snap.free)
+	}
+	s.catalog.Store(snap)
 }
 
 // checkExposure refuses a non-loopback listen address without an auth token,
@@ -495,8 +499,7 @@ func (s *Server) serveDirectModel(w http.ResponseWriter, r *http.Request, conf *
 		}
 		if res.outcome == outSuccess {
 			resp := res.resp
-			resp.Provider = e.ProviderID
-			s.recordRequest("direct", req, start, resp.StatusCode, "", resp)
+			s.recordRequest("direct", req, start, resp.StatusCode, "", resp, e.ProviderID, 0)
 			if resp.stream != nil {
 				writeUpstreamStream(w, resp)
 				return
@@ -605,13 +608,13 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 		// No model can take this request (too long, needs tools): a retry
 		// would fail the same way, so this is the client's 400, not a 503.
 		log.Printf("fallback chain: %v", err)
-		s.recordRequest(info.Name, req, start, http.StatusBadRequest, "no_model_fits_request", nil)
+		s.recordRequest(info.Name, req, start, http.StatusBadRequest, "no_model_fits_request", nil, "", 0)
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "no_model_fits_request", err.Error())
 		return
 	}
 	if err != nil {
 		log.Printf("fallback chain exhausted: %v", err)
-		s.recordRequest(info.Name, req, start, http.StatusServiceUnavailable, "all_providers_exhausted", nil)
+		s.recordRequest(info.Name, req, start, http.StatusServiceUnavailable, "all_providers_exhausted", nil, "", 0)
 		// A retryable error, not a fake completion: SDKs retry 503s and honour
 		// Retry-After, whereas a 200 would be taken as a real answer.
 		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(s.rateLimiter.EarliestRecovery())))
@@ -621,7 +624,7 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 		return
 	}
 
-	s.recordRequest(info.Name, req, start, resp.StatusCode, "", resp)
+	s.recordRequest(info.Name, req, start, resp.StatusCode, "", resp, chain.servedBy, chain.failedBefore)
 	if resp.stream != nil {
 		writeUpstreamStream(w, resp)
 		return
@@ -645,7 +648,7 @@ func (s *Server) executeStrategyChain(w http.ResponseWriter, r *http.Request, co
 
 // recordRequest feeds one finished request to the metrics defined in the
 // selector config. Fields no metric reads are not computed.
-func (s *Server) recordRequest(agent string, req Request, start time.Time, status int, errKind string, resp *Response) {
+func (s *Server) recordRequest(agent string, req Request, start time.Time, status int, errKind string, resp *Response, provider string, failedBefore int) {
 	if s.engine == nil {
 		return
 	}
@@ -663,10 +666,10 @@ func (s *Server) recordRequest(agent string, req Request, start time.Time, statu
 		env.PromptTokens = estimateTokens(req.Messages)
 	}
 	if resp != nil {
-		env.Provider = resp.Provider
+		env.Provider = provider
 		env.ModelID = resp.UsedModel
 		env.Attempts = resp.Attempts
-		env.FallbackStep = resp.FallbackStep
+		env.FallbackStep = failedBefore
 		if s.engine.RecordUses("CompletionTokens") {
 			env.CompletionTokens = completionTokens(resp.Body)
 		}

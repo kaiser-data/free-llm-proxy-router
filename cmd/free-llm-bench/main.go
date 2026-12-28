@@ -52,7 +52,7 @@ func runBench(cmd *cobra.Command, args []string) error {
 	// One strategy per routable agent/preset of the selector engine.
 	relTracker := reliability.New()
 	reliability.Load(relTracker, config.StateFilePath("reliability.json"))
-	scfg, err := selector.BuildConfig(cfg.File, cfg.Proxy.Strategy)
+	scfg, err := selector.ConfigFor(cfg)
 	if err != nil {
 		return fmt.Errorf("selector config: %w", err)
 	}

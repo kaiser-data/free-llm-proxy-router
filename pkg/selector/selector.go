@@ -16,7 +16,6 @@ import (
 	"github.com/expr-lang/expr/vm"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
-	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
 )
 
 // Evaluation contexts. A selector is compiled for one context and may only
@@ -95,7 +94,8 @@ func defaultOptions() options {
 type Engine struct {
 	opts    options
 	st      atomic.Pointer[state]
-	dropped atomic.Int64 // series dropped by the cardinality guard
+	base    atomic.Pointer[catalogBase] // see memo.go
+	dropped atomic.Int64                // series dropped by the cardinality guard
 }
 
 // state is one immutable compiled configuration.
@@ -115,6 +115,9 @@ type agent struct {
 
 	// What the selectors read, so ranking fetches only what is needed.
 	needCaps, needFamily, needSuccess, needHeadroom, needTools bool
+	reads                                                      map[string]bool
+
+	memo atomic.Pointer[memo] // the last ranking of the catalog
 }
 
 // AgentInfo describes an agent to the proxy.
@@ -152,6 +155,7 @@ func (e *Engine) Reload(cfg *Config) error {
 		return err
 	}
 	e.st.Store(st)
+	e.warm()
 	return nil
 }
 
@@ -202,6 +206,10 @@ func (e *Engine) build(cfg *Config, prev *state) (*state, error) {
 		user:  map[string]bool{},
 		cache: map[string]*compiledSelector{},
 		used:  map[string]bool{},
+	}
+
+	for name, entry := range cfg.presets {
+		c.block[name] = entry
 	}
 
 	// 1. The selectors block: user entries override built-in presets. Every
@@ -289,7 +297,11 @@ func (e *Engine) build(cfg *Config, prev *state) (*state, error) {
 
 // finish derives what the agent's selectors read.
 func (a *agent) finish() {
+	a.reads = map[string]bool{}
 	for _, s := range a.sels {
+		for f := range s.fields {
+			a.reads[f] = true
+		}
 		a.needCaps = a.needCaps || s.fields["Caps"]
 		a.needFamily = a.needFamily || s.fields["Family"]
 		a.needSuccess = a.needSuccess || s.fields["SuccessRate"]
@@ -464,6 +476,22 @@ var exprFunctions = []expr.Option{
 	fnFloat("TierScore", TierScore),
 	fnFloat("AdaptiveTierScore", AdaptiveTierScore),
 	fnInt("ContextTier", ContextTier),
+	expr.Function("LongContextScore", func(p ...any) (any, error) {
+		if len(p) != 7 {
+			return nil, fmt.Errorf("LongContextScore expects 7 arguments, got %d", len(p))
+		}
+		id, _ := p[0].(string)
+		caps, _ := p[3].([]string)
+		var n [7]float64
+		for _, i := range []int{1, 2, 4, 5, 6} {
+			f, ok := toFloat(p[i])
+			if !ok {
+				return nil, fmt.Errorf("LongContextScore expects a number as argument %d, got %T", i+1, p[i])
+			}
+			n[i] = f
+		}
+		return LongContextScore(id, int(n[1]), n[2], caps, int(n[4]), int(n[5]), int(n[6])), nil
+	}, LongContextScore),
 	expr.Function("HasCap", func(p ...any) (any, error) {
 		if len(p) != 2 {
 			return nil, fmt.Errorf("HasCap expects 2 arguments, got %d", len(p))
@@ -633,76 +661,44 @@ func evaluateBatch(env *Env, sels []*compiledSelector) (score float64, numeric, 
 }
 
 // Rank ranks the free entries for req with the named agent (the default agent
-// when name is unknown). Lower score ranks first; ties keep catalog order.
+// when name is unknown). Lower score ranks first; ties keep catalog order. The
+// result is shared between requests and must not be modified.
 func (e *Engine) Rank(agentName string, req Request, entries []catalog.CatalogEntry) []RankedEntry {
 	return e.rank(e.st.Load().pick(agentName), req, entries)
 }
 
 func (e *Engine) rank(ag *agent, req Request, entries []catalog.CatalogEntry) []RankedEntry {
-	env := Env{
-		PromptTokens: req.EstimatedPromptTokens,
-		MaxTokens:    req.MaxTokens,
-		Stream:       req.Stream,
-		HasTools:     req.HasTools,
-		Model:        req.Model,
-	}
-	var rates, headroom map[string]float64
-	if ag.needSuccess {
-		rates = map[string]float64{}
-	}
-	if ag.needHeadroom {
-		headroom = map[string]float64{}
+	if base := e.base.Load(); base != nil {
+		if in, all, ok := base.members(entries); ok {
+			m := e.memoFor(ag, &req, base)
+			if all && ag.parallel == 0 {
+				return m.ranked
+			}
+			ranked := make([]RankedEntry, 0, min(len(entries), len(m.ranked)))
+			for n, i := range m.pos {
+				if all || in[i] {
+					ranked = append(ranked, m.ranked[n])
+				}
+			}
+			return ag.limit(ranked)
+		}
 	}
 
+	// Not the catalog: evaluate everything.
+	env := requestEnv(&req)
+	providers := map[string]providerInput{}
 	ranked := make([]RankedEntry, 0, len(entries))
 	for i := range entries {
 		ent := &entries[i]
 		if !ent.IsFree {
 			continue
 		}
-		p := ent.ParamScale()
-		size := p.Effective
-		if size == 0 {
-			size = p.Billions
+		p, ok := providers[ent.ProviderID]
+		if !ok {
+			p = e.providerInput(ag, ent.ProviderID)
+			providers[ent.ProviderID] = p
 		}
-		env.Provider = ent.ProviderID
-		env.ModelID = ent.ModelID
-		env.Free = ent.IsFree
-		env.Tier = ent.TierType
-		env.Context = ent.ContextWindow
-		env.ParamsB = size
-		env.SizeClass = string(models.ClassifyTier(p))
-		env.Meta = ent.Metadata
-		if ag.needCaps {
-			caps := ent.Capabilities()
-			env.Caps = make([]string, len(caps))
-			for j, c := range caps {
-				env.Caps[j] = string(c)
-			}
-		}
-		if ag.needFamily {
-			env.Family = models.DetectFamily(ent.ModelID)
-		}
-		if ag.needTools {
-			env.ToolsSupported = toolsSupported(ent)
-		}
-		if ag.needSuccess {
-			r, ok := rates[ent.ProviderID]
-			if !ok {
-				r = e.opts.successRate(ent.ProviderID)
-				rates[ent.ProviderID] = r
-			}
-			env.SuccessRate = r
-		}
-		if ag.needHeadroom {
-			h, ok := headroom[ent.ProviderID]
-			if !ok {
-				h = e.opts.rateHeadroom(ent.ProviderID)
-				headroom[ent.ProviderID] = h
-			}
-			env.RateHeadroom = h
-		}
-
+		fillEnv(&env, ag, ent, p)
 		score, _, kept := evaluateBatch(&env, ag.sels)
 		if !kept {
 			continue
@@ -710,7 +706,12 @@ func (e *Engine) rank(ag *agent, req Request, entries []catalog.CatalogEntry) []
 		ranked = append(ranked, RankedEntry{Entry: ent, Score: score, ProviderID: ent.ProviderID, ModelID: ent.ModelID})
 	}
 	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].Score < ranked[j].Score })
+	return ag.limit(ranked)
+}
 
+// limit applies the agent's parallel setting: the best model of each
+// provider, best providers first, top N. It reuses ranked.
+func (ag *agent) limit(ranked []RankedEntry) []RankedEntry {
 	if ag.parallel > 0 {
 		// The best model of each provider, best providers first, top N.
 		seen := map[string]bool{}

@@ -142,7 +142,7 @@ func runProxy(cmd *cobra.Command, args []string) error {
 			fanOut = fo
 		}
 	}
-	scfg, err := selector.BuildConfig(cfg.File, cfg.Proxy.Strategy)
+	scfg, err := selector.ConfigFor(cfg)
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}

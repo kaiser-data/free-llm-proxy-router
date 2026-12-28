@@ -48,6 +48,11 @@ type FallbackChain struct {
 	// (agents.<name>.max_tokens_cap). 0 falls back to the legacy
 	// proxy.strategy_overrides.<name>.max_tokens_cap.
 	MaxTokensCap int
+	// servedBy and failedBefore describe the answer execute returned, for the
+	// metrics: its provider, and how many other providers failed first. They
+	// are here, not in Response, to keep that at 80 bytes.
+	servedBy     string
+	failedBefore int
 	// Stream asks providers for SSE. A provider's stream is committed to the
 	// client at its first content chunk; everything before that still falls
 	// back. Gemini is always buffered (its thoughts are stripped from the
@@ -96,11 +101,6 @@ type Response struct {
 	// bodyChecked/emptyBody: callProvider already parsed a buffered 200
 	// body (once, for both UsedModel and emptiness).
 	bodyChecked, emptyBody bool
-
-		// Provider is the provider that served the request; FallbackStep counts
-		// the providers that failed first. They feed the request metrics.
-		Provider     string
-		FallbackStep int
 }
 
 // isEmpty reports whether a 200 carries no usable completion.
@@ -191,6 +191,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		maxPerProvider = len(ranked) + 1 // unlimited: walk every ranked model
 	}
 	attempts := 0
+	providersTried := 0 // different providers that failed a call
 	openRouterTried := false
 	failedProviders := make(map[string]bool)
 	providerTries := make(map[string]int)
@@ -216,14 +217,14 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 			otherFailures = true
 		}
 	}
-	// Providers that got at least one upstream call. The attempt budget
-	// counts calls, so model retries on the first provider could otherwise
-	// spend all of it and leave no fallback: the budget only ends the walk
-	// once min_providers different providers had their turn.
-	providersCalled := map[string]bool{}
 	for _, r := range ranked {
-		if maxAttempts > 0 && attempts >= maxAttempts && len(providersCalled) >= fc.Cfg.Fallback.MinProviders {
-			break
+		if maxAttempts > 0 && attempts >= maxAttempts {
+			if providersTried >= fc.Cfg.Fallback.MinProviders {
+				break
+			}
+			if providerTries[r.ProviderID] > 0 {
+				continue // had its turn; the extra calls are for new providers
+			}
 		}
 		if failedProviders[r.ProviderID] {
 			continue
@@ -255,9 +256,6 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 
 		res := fc.attempt(ctx, r.ProviderID, modelID, body, est)
 		attempts += res.calls
-		if res.calls > 0 {
-			providersCalled[r.ProviderID] = true
-		}
 		if res.err != nil {
 			return nil, res.err // request deadline or client gone
 		}
@@ -267,11 +265,15 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		switch res.outcome {
 		case outSuccess:
 			res.resp.Attempts = attempts
+			fc.served(r.ProviderID, providersTried, providerTries[r.ProviderID] > 0)
 			return res.resp, nil
 		case outSkipModel:
 			continue
 		case outSkipProvider, outProviderFail:
 			failedProviders[r.ProviderID] = true
+			if res.outcome == outProviderFail && providerTries[r.ProviderID] == 0 {
+				providersTried++
+			}
 			continue
 		case outEmpty:
 			if isEmptyTruncated(res.resp.Body) {
@@ -279,6 +281,9 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 			}
 		}
 		// outModelFail / outEmpty: the provider is fine, try its next model.
+		if providerTries[r.ProviderID] == 0 {
+			providersTried++
+		}
 		providerTries[r.ProviderID]++
 		if r.ProviderID == "openrouter" || providerTries[r.ProviderID] >= maxPerProvider {
 			failedProviders[r.ProviderID] = true
@@ -304,6 +309,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		}
 		if res.outcome == outSuccess {
 			res.resp.Attempts = attempts
+			fc.served("openrouter", providersTried, providerTries["openrouter"] > 0)
 			return res.resp, nil
 		}
 		noteFailure("openrouter", res)
@@ -325,6 +331,15 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		return nil, fmt.Errorf("all providers exhausted (unlimited attempts)")
 	}
 	return nil, fmt.Errorf("all providers exhausted after %d attempts", attempts)
+}
+
+// served notes who answered. again says that the same provider had failed on
+// another model before, so it is not one of the others.
+func (fc *FallbackChain) served(providerID string, failed int, again bool) {
+	if again {
+		failed--
+	}
+	fc.servedBy, fc.failedBefore = providerID, failed
 }
 
 // openRouterFreeEntry stands for the openrouter/free router when the filters
