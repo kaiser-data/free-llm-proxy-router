@@ -311,6 +311,8 @@ proxy:
 
 Two checks run even without any `filters:` entry: requests with tools skip models known not to support tools, and models whose known context window is smaller than the prompt are skipped. Unknown models are kept; configuring `context-fit` or `tool-calling` replaces the matching check with your settings. A model you name yourself, in the request or in an agent profile, is asked without these checks; they apply again if it fails and the proxy picks another one.
 
+With `fall_through: true` on a filter, a request it would leave without any model is not refused: that filter is switched off for this one request and the log says so. That way a strict setting such as `margin: 2` or `unknown: drop` becomes a preference. The two built-in checks keep running, so a model known not to fit is still never chosen. It is off by default.
+
 Tool support comes from OpenRouter's own model list, or else from models.dev (filled in by `free-llm-scan update`); a model neither one covers is "unknown". If no model is left, the `openrouter/free` router still runs where unknowns are kept (with `require_parameters` for tool requests); otherwise the client gets a `400 no_model_fits_request`, since a retry would fail the same way. Filters are checked at startup and on reload, so a typo stops the proxy instead of failing requests.
 
 ## Providers

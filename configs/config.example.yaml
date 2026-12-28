@@ -78,6 +78,11 @@ proxy:
   # openrouter/free last-resort router is always "unknown"; with keep it still
   # runs, and for tool requests it is sent require_parameters so OpenRouter
   # only routes to providers that support tools.
+  #
+  # Every filter also takes fall_through: true|false (default false). With
+  # true, a filter that would leave no model is switched off for that request
+  # (and logged) instead of failing it. The two built-in checks above keep
+  # running, so a model known not to fit is still never chosen.
   filters:
     - name: context-fit
       margin: 1.2

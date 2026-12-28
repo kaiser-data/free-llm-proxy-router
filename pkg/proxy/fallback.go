@@ -159,10 +159,11 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 
 	// Filters drop models that cannot serve the request before ranking. If
 	// none is left, only the openrouter/free router below can still answer.
-	candidates := fc.Filters.Apply(stratReq, freeEntries)
+	// Filters with fall_through that fit no model are off: active lacks them.
+	candidates, active := fc.Filters.Apply(stratReq, freeEntries)
 	filteredOut := len(candidates) == 0 && len(freeEntries) > 0
 	if filteredOut {
-		log.Printf("fallback: filters %v left no candidate model", fc.Filters.Names())
+		log.Printf("fallback: filters %v left no candidate model", active.Names())
 	}
 
 	ranked := fc.Strategy.Rank(stratReq, candidates, nil)
@@ -307,7 +308,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 	// The filters judge it like any model. It has no context window or
 	// supported_parameters, so it runs only where the filters keep unknowns.
 	if fc.findProvider("openrouter") != nil && !failedProviders["openrouter"] &&
-		fc.Filters.Keeps(stratReq, openRouterFreeEntry) {
+		active.Keeps(stratReq, openRouterFreeEntry) {
 		log.Printf("fallback: trying openrouter/free ultimate fallback")
 		body := OpenRouterFreeRouterRequest(fc.buildBody("openrouter", req.Raw, "openrouter/free"))
 		if stratReq.HasTools && len(fc.Filters) > 0 {
@@ -340,7 +341,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		return nil, errOffline
 	}
 	if filteredOut {
-		return nil, fmt.Errorf("%w (filters: %v)", strategy.ErrNoCandidates, fc.Filters.Names())
+		return nil, fmt.Errorf("%w (filters: %v)", strategy.ErrNoCandidates, active.Names())
 	}
 	if fc.Cfg.Fallback.MaxAttempts == 0 {
 		return nil, fmt.Errorf("all providers exhausted (unlimited attempts)")

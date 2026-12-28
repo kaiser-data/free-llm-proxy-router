@@ -3,6 +3,7 @@ package strategy
 import (
 	"errors"
 	"fmt"
+	"log"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
@@ -42,48 +43,66 @@ var filterConstructors = map[string]func(settings map[string]any) (Filter, error
 	"tool-calling": newToolCallingFilter,
 }
 
-// configuredFilter is a built filter plus its policy for Unknown verdicts.
+// configuredFilter is a built filter plus the settings every filter shares.
 type configuredFilter struct {
 	Filter
-	dropUnknown bool
+	dropUnknown bool // policy for Unknown verdicts
+	// fallThrough switches the filter off for a request it would leave
+	// without any candidate.
+	fallThrough bool
 }
 
 // Filters is a validated filter chain, built once per config load. The zero
-// value filters nothing.
+// value filters nothing. Filters with fall_through come last (see Apply).
 type Filters []configuredFilter
 
 // BuildFilters validates the configured filters and builds them in order,
 // then adds the built-in checks (see builtinFilters) for any of them the
 // config leaves out.
 func BuildFilters(cfgs []config.FilterConfig) (Filters, error) {
-	var out Filters
+	var out, optional Filters
 	for i, fc := range cfgs {
 		ctor, ok := filterConstructors[fc.Name]
 		if !ok {
 			return nil, fmt.Errorf("proxy.filters[%d]: unknown filter %q", i, fc.Name)
 		}
 		settings := make(map[string]any, len(fc.Settings))
-		dropUnknown := false
+		var dropUnknown, fallThrough bool
 		for k, v := range fc.Settings {
-			if k != "unknown" {
-				settings[k] = v
-				continue
-			}
-			switch v {
-			case "keep":
-			case "drop":
-				dropUnknown = true
+			switch k {
+			case "unknown":
+				switch v {
+				case "keep":
+				case "drop":
+					dropUnknown = true
+				default:
+					return nil, fmt.Errorf("proxy.filters[%d] %s: unknown must be keep or drop, got %v", i, fc.Name, v)
+				}
+			case "fall_through":
+				b, ok := v.(bool)
+				if !ok {
+					return nil, fmt.Errorf("proxy.filters[%d] %s: fall_through must be true or false, got %v", i, fc.Name, v)
+				}
+				fallThrough = b
 			default:
-				return nil, fmt.Errorf("proxy.filters[%d] %s: unknown must be keep or drop, got %v", i, fc.Name, v)
+				settings[k] = v
 			}
 		}
 		f, err := ctor(settings)
 		if err != nil {
 			return nil, fmt.Errorf("proxy.filters[%d] %s: %w", i, fc.Name, err)
 		}
-		out = append(out, configuredFilter{Filter: f, dropUnknown: dropUnknown})
+		cf := configuredFilter{Filter: f, dropUnknown: dropUnknown, fallThrough: fallThrough}
+		if fallThrough {
+			optional = append(optional, cf)
+		} else {
+			out = append(out, cf)
+		}
 	}
-	return appendBuiltins(out), nil
+	// The built-in checks look only at the filters that always run: next to
+	// one with fall_through the built-in check stays, so a model known not to
+	// fit is never chosen, even once that filter is switched off.
+	return append(appendBuiltins(out), optional...), nil
 }
 
 // builtinFilters run on every request even when proxy.filters leaves them
@@ -130,7 +149,7 @@ func (fs Filters) onlyBuiltins() bool {
 	return true
 }
 
-// applyPromptFit is Apply for the built-in checks on a request without
+// applyPromptFit is narrow for the built-in checks on a request without
 // tools, where only prompt-fit can drop a model. It is the path every
 // request takes with no filters configured, so it reads one field per entry
 // and copies nothing unless a model is dropped.
@@ -180,7 +199,7 @@ func (fs Filters) Keeps(req Request, e catalog.CatalogEntry) bool {
 	return fs.keeps(&req, &e)
 }
 
-// keeps is Keeps on pointers. Apply runs it for every free model on every
+// keeps is Keeps on pointers. narrow runs it for every free model on every
 // request, so the package's own filters are called directly: through the
 // Filter interface each call would copy the whole catalog entry, which made
 // the built-in checks cost ~36 µs per request on a 1,134-model catalog.
@@ -209,12 +228,45 @@ func (fs Filters) keeps(req *Request, e *catalog.CatalogEntry) bool {
 	return true
 }
 
-// Apply returns the entries that pass every filter, in their original order.
+// Apply returns the entries that pass the filters, in their original order,
+// and the filters that were in force for this request.
+//
+// Filters without fall_through run first; the entries may be empty after
+// them. Each filter with fall_through then narrows what is left, in config
+// order. One that would leave nothing is switched off for this request and
+// missing from the returned filters, so later checks of the same request
+// (Keeps on openrouter/free) skip it too.
+//
 // entries is never modified: the proxy shares one free-entry slice across all
-// requests. When every entry passes, entries itself is returned (no
-// allocation); a new slice is made only once a filter drops something.
-// The result may be empty.
-func (fs Filters) Apply(req Request, entries []catalog.CatalogEntry) []catalog.CatalogEntry {
+// requests.
+func (fs Filters) Apply(req Request, entries []catalog.CatalogEntry) ([]catalog.CatalogEntry, Filters) {
+	n := len(fs)
+	for n > 0 && fs[n-1].fallThrough {
+		n--
+	}
+	kept := fs[:n].narrow(req, entries)
+	if n == len(fs) {
+		return kept, fs
+	}
+	active := fs[:n:n]
+	for i := n; i < len(fs); i++ {
+		next := fs[i:i+1].narrow(req, kept)
+		if len(next) == 0 {
+			if len(kept) > 0 {
+				log.Printf("filters: %s fits none of %d models — off for this request (fall_through)", fs[i].Name(), len(kept))
+			}
+			continue
+		}
+		kept = next
+		active = append(active, fs[i])
+	}
+	return kept, active
+}
+
+// narrow returns the entries that pass every filter, in their original order.
+// When every entry passes, entries itself is returned (no allocation); a new
+// slice is made only once a filter drops something. The result may be empty.
+func (fs Filters) narrow(req Request, entries []catalog.CatalogEntry) []catalog.CatalogEntry {
 	if len(fs) == 0 {
 		return entries
 	}

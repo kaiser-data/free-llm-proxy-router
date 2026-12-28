@@ -55,6 +55,7 @@ func TestBuildFilters_RejectsTypos(t *testing.T) {
 		"tool-calling setting":   filterCfg("tool-calling", "margin", 1.5),
 		"margin below 1":         filterCfg("context-fit", "margin", 0.5),
 		"margin is not a number": filterCfg("context-fit", "margin", "1.2"),
+		"bad fall_through value": filterCfg("context-fit", "fall_through", "yes"),
 	}
 	for name, fc := range cases {
 		if _, err := BuildFilters([]config.FilterConfig{fc}); err == nil {
@@ -140,14 +141,15 @@ func TestFilters_Apply(t *testing.T) {
 	}
 	req := Request{EstimatedPromptTokens: 1000, HasTools: true}
 
-	if got := Filters(nil).Apply(req, entries); len(got) != len(entries) {
+	if got, _ := Filters(nil).Apply(req, entries); len(got) != len(entries) {
 		t.Errorf("no filters: %d entries, want all %d", len(got), len(entries))
 	}
 
 	fs := mustBuild(t, filterCfg("context-fit"), filterCfg("tool-calling"))
 	var ids []string
 	before := append([]catalog.CatalogEntry(nil), entries...)
-	for _, e := range fs.Apply(req, entries) {
+	kept, _ := fs.Apply(req, entries)
+	for _, e := range kept {
 		ids = append(ids, e.ModelID)
 	}
 	// The proxy shares one free-entry slice across requests: Apply must not
@@ -160,7 +162,7 @@ func TestFilters_Apply(t *testing.T) {
 	}
 
 	fs = mustBuild(t, filterCfg("context-fit", "unknown", "drop"), filterCfg("tool-calling"))
-	if got := fs.Apply(Request{EstimatedPromptTokens: 1 << 20}, entries); len(got) != 0 {
+	if got, _ := fs.Apply(Request{EstimatedPromptTokens: 1 << 20}, entries); len(got) != 0 {
 		t.Errorf("nothing fits a 1M-token prompt, kept %d", len(got))
 	}
 }
@@ -223,7 +225,8 @@ func TestApplyPromptFit_MatchesGeneralPath(t *testing.T) {
 	for _, prompt := range []int{0, 999, 1000, 1001, 5000, 200000} {
 		req := Request{EstimatedPromptTokens: prompt}
 		var fast, slow []string
-		for _, e := range fs.Apply(req, entries) {
+		kept, _ := fs.Apply(req, entries)
+		for _, e := range kept {
 			fast = append(fast, e.ModelID)
 		}
 		for _, e := range entries {
@@ -234,5 +237,74 @@ func TestApplyPromptFit_MatchesGeneralPath(t *testing.T) {
 		if !reflect.DeepEqual(fast, slow) {
 			t.Errorf("prompt %d: fast path kept %v, general path %v", prompt, fast, slow)
 		}
+	}
+}
+
+// fall_through: a filter that would leave no model is off for that request,
+// but the built-in checks still drop what is known not to fit.
+func TestFilters_FallThrough(t *testing.T) {
+	noTools := map[string]any{"tool_call": false}
+	withTools := map[string]any{"tool_call": true}
+	small := catalog.CatalogEntry{ModelID: "small", ContextWindow: 1000}
+	tight := catalog.CatalogEntry{ModelID: "tight", ContextWindow: 4100}
+	big := catalog.CatalogEntry{ModelID: "big", ContextWindow: 100000}
+	bigNoTools := catalog.CatalogEntry{ModelID: "big-no-tools", ContextWindow: 100000, Metadata: noTools}
+	tightTools := catalog.CatalogEntry{ModelID: "tight-tools", ContextWindow: 4100, Metadata: withTools}
+
+	fit := filterCfg("context-fit", "fall_through", true) // needs (4000+0)*1.2 = 4800
+	strictFit := filterCfg("context-fit")
+	tools := filterCfg("tool-calling", "unknown", "drop", "fall_through", true)
+	strictTools := filterCfg("tool-calling", "unknown", "drop")
+
+	cases := []struct {
+		name    string
+		cfgs    []config.FilterConfig
+		hasTool bool
+		entries []catalog.CatalogEntry
+		want    string // kept
+		active  string
+	}{
+		{"filter that fits something stays on", []config.FilterConfig{fit}, false,
+			[]catalog.CatalogEntry{small, tight, big}, "big", "prompt-fit,tool-calling,context-fit"},
+		{"filter that fits nothing is off", []config.FilterConfig{fit}, false,
+			[]catalog.CatalogEntry{small, tight}, "tight", "prompt-fit,tool-calling"},
+		{"a prompt no known window holds still fails", []config.FilterConfig{fit}, false,
+			[]catalog.CatalogEntry{small}, "", "prompt-fit,tool-calling"},
+		{"unknown: drop gives way to unknown models", []config.FilterConfig{tools}, true,
+			[]catalog.CatalogEntry{big, bigNoTools}, "big", "prompt-fit,tool-calling"},
+		{"known without tools is never chosen", []config.FilterConfig{tools}, true,
+			[]catalog.CatalogEntry{bigNoTools}, "", "prompt-fit,tool-calling"},
+		{"without fall_through it fails as before", []config.FilterConfig{strictTools}, true,
+			[]catalog.CatalogEntry{big}, "", "tool-calling,prompt-fit"},
+		{"fall_through: false is the default", []config.FilterConfig{filterCfg("context-fit", "fall_through", false)}, false,
+			[]catalog.CatalogEntry{tight}, "", "context-fit,tool-calling"},
+		// The order in the config does not matter here: the strict filter
+		// decides first, then the optional one gives way.
+		{"gives way to a strict filter after it", []config.FilterConfig{fit, strictTools}, true,
+			[]catalog.CatalogEntry{big, tightTools}, "tight-tools", "tool-calling,prompt-fit"},
+		{"gives way to a strict filter before it", []config.FilterConfig{strictFit, tools}, true,
+			[]catalog.CatalogEntry{big, tightTools}, "big", "context-fit,tool-calling"},
+		{"two optional filters: the first one wins", []config.FilterConfig{fit, tools}, true,
+			[]catalog.CatalogEntry{big, tightTools}, "big", "prompt-fit,tool-calling,context-fit"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fs := mustBuild(t, c.cfgs...)
+			before := append(Filters(nil), fs...)
+			kept, active := fs.Apply(Request{EstimatedPromptTokens: 4000, HasTools: c.hasTool}, c.entries)
+			var ids []string
+			for _, e := range kept {
+				ids = append(ids, e.ModelID)
+			}
+			if got := strings.Join(ids, ","); got != c.want {
+				t.Errorf("kept %q, want %q", got, c.want)
+			}
+			if got := names(active); got != c.active {
+				t.Errorf("active = %s, want %s", got, c.active)
+			}
+			if !reflect.DeepEqual(fs, before) {
+				t.Error("Apply changed the shared filters")
+			}
+		})
 	}
 }
