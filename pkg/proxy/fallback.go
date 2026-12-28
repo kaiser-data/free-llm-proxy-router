@@ -188,6 +188,7 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		maxPerProvider = len(ranked) + 1 // unlimited: walk every ranked model
 	}
 	attempts := 0
+	providersTried := 0 // different providers that failed a call, for min_providers
 	openRouterTried := false
 	failedProviders := make(map[string]bool)
 	providerTries := make(map[string]int)
@@ -220,7 +221,12 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 	}
 	for _, r := range ranked {
 		if maxAttempts > 0 && attempts >= maxAttempts {
-			break
+			if providersTried >= fc.Cfg.Fallback.MinProviders {
+				break
+			}
+			if providerTries[r.ProviderID] > 0 {
+				continue // had its turn; the extra calls are for new providers
+			}
 		}
 		if failedProviders[r.ProviderID] || req.direct.includes(r.ProviderID, r.ModelID) {
 			continue
@@ -280,6 +286,9 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 			continue
 		case outSkipProvider, outProviderFail:
 			failedProviders[r.ProviderID] = true
+			if res.outcome == outProviderFail && providerTries[r.ProviderID] == 0 {
+				providersTried++
+			}
 			continue
 		case outEmpty:
 			if isEmptyTruncated(res.resp.Body) {
@@ -295,6 +304,9 @@ func (fc *FallbackChain) execute(ctx context.Context, req Request) (*Response, e
 		// outModelFail / outEmpty / outSilent: try the provider's next model.
 		// OpenRouter has had its one models[] call; it does not count as failed,
 		// so that openrouter/free below can still answer.
+		if providerTries[r.ProviderID] == 0 {
+			providersTried++
+		}
 		providerTries[r.ProviderID]++
 		if r.ProviderID != "openrouter" && providerTries[r.ProviderID] >= maxPerProvider {
 			failedProviders[r.ProviderID] = true

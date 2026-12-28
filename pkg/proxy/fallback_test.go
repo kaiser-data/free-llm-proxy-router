@@ -816,6 +816,81 @@ func TestFallbackChain_MaxAttempts(t *testing.T) {
 	}
 }
 
+// min_providers: a provider that fails on several models must not use up
+// max_attempts before others had a turn. Once the budget is spent, only
+// providers not tried yet are called, one model each.
+func TestFallbackChain_MinProviders(t *testing.T) {
+	// "a" and "b" take turns in the ranking, so counting changes of provider
+	// instead of different providers would stop too early.
+	interleaved := []string{"a/1", "b/1", "a/2", "b/2", "c/ok"}
+	sameFirst := []string{"a/1", "a/2", "a/3", "a/4", "b/1", "b/2", "c/ok"}
+	for _, tc := range []struct {
+		name         string
+		ranked       []string
+		status       int // what every model but "ok" answers
+		max, min     int
+		maxPerProv   int
+		cooled, dead string // a provider on cooldown, one that cannot be reached
+		want         string // models called, in order
+		wantOK       bool
+	}{
+		{name: "off: the budget is a hard cap", ranked: sameFirst, status: 404, max: 3, want: "a/1,a/2,a/3"},
+		{name: "negative is off", ranked: sameFirst, status: 404, max: 3, min: -1, want: "a/1,a/2,a/3"},
+		{name: "one model per new provider", ranked: sameFirst, status: 404, max: 3, min: 3, want: "a/1,a/2,a/3,b/1,c/ok", wantOK: true},
+		{name: "stops once enough were tried", ranked: sameFirst, status: 404, max: 3, min: 2, want: "a/1,a/2,a/3,b/1"},
+		{name: "met within the budget", ranked: interleaved, status: 404, max: 4, min: 2, want: "a/1,b/1,a/2,b/2"},
+		{name: "counts different providers", ranked: interleaved, status: 404, max: 3, min: 3, want: "a/1,b/1,a/2,c/ok", wantOK: true},
+		{name: "all models of the first provider", ranked: sameFirst, status: 404, max: 1, min: 3, maxPerProv: -1, want: "a/1,b/1,c/ok", wantOK: true},
+		{name: "provider-level failures count", ranked: []string{"a/1", "b/1", "c/ok"}, status: 401, max: 1, min: 2, want: "a/1,b/1"},
+		{name: "a provider on cooldown does not count", ranked: sameFirst, status: 404, max: 3, min: 2, cooled: "b", want: "a/1,a/2,a/3,c/ok", wantOK: true},
+		{name: "an unreachable provider does not count", ranked: sameFirst, status: 404, max: 3, min: 2, dead: "b", want: "a/1,a/2,a/3,c/ok", wantOK: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var called []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				json.NewDecoder(r.Body).Decode(&body)
+				model, _ := body["model"].(string)
+				called = append(called, strings.Trim(r.URL.Path[:2], "/")+"/"+model)
+				if model == "ok" {
+					io.WriteString(w, okBody)
+					return
+				}
+				http.Error(w, `{"error":{"message":"no"}}`, tc.status)
+			}))
+			defer srv.Close()
+
+			fc, rl, _ := newTestChain(srv.URL, "a", "1")
+			fc.Cfg.Fallback = config.FallbackConfig{MaxAttempts: tc.max, MinProviders: tc.min, MaxModelsPerProvider: tc.maxPerProv}
+			fc.Cfg.Providers = nil
+			for _, id := range []string{"a", "b", "c"} {
+				base := srv.URL + "/" + id
+				if id == tc.dead {
+					base = "http://127.0.0.1:1" // nothing listens here
+				}
+				fc.Cfg.Providers = append(fc.Cfg.Providers, config.ProviderConfig{ID: id, BaseURL: base, Enabled: true})
+			}
+			if tc.cooled != "" {
+				rl.SetCooldown(tc.cooled, time.Now().Add(time.Hour))
+			}
+			var ranked listStrategy
+			for _, m := range tc.ranked {
+				p, model, _ := strings.Cut(m, "/")
+				ranked = append(ranked, strategy.RankedEntry{ProviderID: p, ModelID: model})
+			}
+			fc.Strategy = ranked
+
+			_, err := fc.Execute(context.Background(), hiReq())
+			if got := strings.Join(called, ","); got != tc.want {
+				t.Errorf("called %s, want %s", got, tc.want)
+			}
+			if (err == nil) != tc.wantOK {
+				t.Errorf("err = %v, want success %v", err, tc.wantOK)
+			}
+		})
+	}
+}
+
 // When OpenRouter's models[] call fails because of the models (retired, rate
 // limited upstream, empty answer), the openrouter/free router can still find
 // one that answers. Only a failure of the provider itself rules it out.

@@ -131,6 +131,12 @@ proxy:
 
 fallback:
   max_attempts: 5  # 0 = unlimited attempts (try every available model)
+  # How many different providers get a turn before max_attempts can end a
+  # request. max_attempts counts calls, so one provider that answers 429 on
+  # several models can use up most of it. With min_providers: 3, once
+  # max_attempts is spent, providers not tried yet still get one model each
+  # until 3 providers were tried. 0 = off: max_attempts is a hard cap.
+  min_providers: 0
   # How many models of ONE provider a single request tries after model-level
   # errors (429/404/5xx), before moving on to the next provider — so a large
   # provider (NVIDIA NIM, 70+ models) cannot starve the others. 0 = walk
