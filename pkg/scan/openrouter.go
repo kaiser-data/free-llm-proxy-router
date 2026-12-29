@@ -14,7 +14,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -70,12 +69,12 @@ func (s *OpenRouterScanner) ScanFreeModels(ctx context.Context, cfg config.Provi
 		_ = totalCount // future: paginate if needed
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := readList(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("reading openrouter response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("openrouter models: status %d: %s", resp.StatusCode, body)
+		return nil, fmt.Errorf("openrouter models: status %d: %s", resp.StatusCode, errSnippet(body))
 	}
 
 	var or orModelsResponse

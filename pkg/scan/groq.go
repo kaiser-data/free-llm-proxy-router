@@ -14,7 +14,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -65,12 +64,12 @@ func (s *GroqScanner) ScanFreeModels(ctx context.Context, cfg config.ProviderCon
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := readList(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("reading groq response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("groq models: status %d: %s", resp.StatusCode, body)
+		return nil, fmt.Errorf("groq models: status %d: %s", resp.StatusCode, errSnippet(body))
 	}
 
 	var gr groqModelsResponse

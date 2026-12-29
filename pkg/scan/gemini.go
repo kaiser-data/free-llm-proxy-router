@@ -14,7 +14,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -82,13 +81,13 @@ func (s *GeminiScanner) ScanFreeModels(ctx context.Context, cfg config.ProviderC
 			return nil, fmt.Errorf("gemini models request: %w", err)
 		}
 
-		body, err := io.ReadAll(resp.Body)
+		body, err := readList(resp.Body)
 		resp.Body.Close()
 		if err != nil {
 			return nil, fmt.Errorf("reading gemini response: %w", err)
 		}
 		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("gemini models: status %d: %s", resp.StatusCode, body)
+			return nil, fmt.Errorf("gemini models: status %d: %s", resp.StatusCode, errSnippet(body))
 		}
 
 		var gr geminiModelsResponse

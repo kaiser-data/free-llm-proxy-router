@@ -66,7 +66,7 @@ func (p *Prober) Probe(ctx context.Context, entry catalog.CatalogEntry, cfg conf
 	if err != nil {
 		return ProbeResult{ProviderID: cfg.ID, ModelID: entry.ModelID, ErrMsg: err.Error()}
 	}
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10)) // only kept as ErrMsg
 	resp.Body.Close()
 
 	// 200 or streaming 200 = accessible

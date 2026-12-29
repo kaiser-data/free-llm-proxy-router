@@ -45,7 +45,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -103,12 +102,12 @@ func (s *GenericScanner) ScanFreeModels(ctx context.Context, cfg config.Provider
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := readList(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s response: %w", cfg.ID, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s models: status %d: %s", cfg.ID, resp.StatusCode, body)
+		return nil, fmt.Errorf("%s models: status %d: %s", cfg.ID, resp.StatusCode, errSnippet(body))
 	}
 
 	var gr genericModelsResponse

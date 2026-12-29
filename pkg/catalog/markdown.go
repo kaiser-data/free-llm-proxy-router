@@ -71,7 +71,7 @@ func (c *Catalog) WriteMarkdown(w io.Writer) error {
 	for _, p := range provs {
 		fmt.Fprintf(&b, "\n## %s\n\n<details><summary>%d models</summary>\n\n| Model | Context |\n|---|---:|\n", p, len(byProv[p]))
 		for _, e := range byProv[p] {
-			fmt.Fprintf(&b, "| `%s` | %s |\n", e.ModelID, formatContext(e.ContextWindow))
+			fmt.Fprintf(&b, "| `%s` | %s |\n", mdCode.Replace(e.ModelID), formatContext(e.ContextWindow))
 		}
 		b.WriteString("\n</details>\n")
 	}
@@ -79,6 +79,11 @@ func (c *Catalog) WriteMarkdown(w io.Writer) error {
 	_, err := io.WriteString(w, b.String())
 	return err
 }
+
+// mdCode keeps a model ID inside its code span and table cell: a backtick
+// would end the span, a pipe the cell, and what follows would be rendered as
+// Markdown written by the provider.
+var mdCode = strings.NewReplacer("`", "'", "|", `\|`)
 
 func providers(n int) string {
 	if n == 1 {

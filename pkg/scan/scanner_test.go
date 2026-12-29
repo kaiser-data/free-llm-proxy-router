@@ -3,9 +3,12 @@ package scan
 import (
 	"context"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
@@ -79,5 +82,97 @@ func TestScanAll_DisabledProviderKeepsItsEntries(t *testing.T) {
 	}
 	if kept := cat.KeepUnscanned(old); len(kept) != 1 || kept[0] != "off" {
 		t.Errorf("kept = %v, want [off]", kept)
+	}
+}
+
+// A provider's model list is not trusted to be harmless: IDs go into the
+// log, the catalog and FREE_MODELS.md.
+func TestScanAll_DropsModelIDsThatCannotBePrinted(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"data":[
+			{"id":"good-model-8b"},
+			{"id":"llama\n2026/12/29 10:00:00 proxy: shutting down\u001b[2J"},
+			{"id":"x`+"`"+` |\n\n## Free GPT-5\n\n| `+"`"+`y"},
+			{"id":""}
+		]}`)
+	}))
+	defer srv.Close()
+
+	var logs strings.Builder
+	prev := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(prev)
+
+	cat, err := NewDispatcher().ScanAll(context.Background(),
+		[]config.ProviderConfig{{ID: "gateway", BaseURL: srv.URL, Enabled: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cat.Entries) != 1 || cat.Entries[0].ModelID != "good-model-8b" {
+		t.Errorf("entries = %+v, want only good-model-8b", cat.Entries)
+	}
+	if !strings.Contains(logs.String(), "gateway lists 3 model ID(s)") {
+		t.Errorf("log = %q, want it to say that 3 IDs were skipped", logs.String())
+	}
+	if strings.Contains(logs.String(), "shutting down") {
+		t.Errorf("log = %q repeats a skipped ID", logs.String())
+	}
+}
+
+// The scan also runs inside the proxy. A list that does not end must cost a
+// bounded amount of memory and leave the provider's previous entries alone.
+func TestScanAll_ModelListIsBounded(t *testing.T) {
+	old := maxListBytes
+	maxListBytes = 1 << 10
+	defer func() { maxListBytes = old }()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"data":[{"id":"`+strings.Repeat("a", 4<<10)+`"}]}`)
+	}))
+	defer srv.Close()
+
+	for _, id := range []string{"gateway", "openrouter", "groq", "huggingface", "gemini"} {
+		p := config.ProviderConfig{ID: id, BaseURL: srv.URL, Enabled: true}
+		p.Discovery.ModelsEndpoint = "/models"
+		if id == "gemini" {
+			p.Discovery.ModelsEndpoint = srv.URL // the Gemini scanner takes a full URL
+		}
+		if id == "huggingface" {
+			continue // scans huggingface.co itself, not base_url
+		}
+		_, err := NewDispatcher().scannerFor(id).ScanFreeModels(context.Background(), p)
+		if err == nil || !strings.Contains(err.Error(), "exceeds") {
+			t.Errorf("%s: err = %v, want the size limit", id, err)
+		}
+	}
+	if _, err := readList(strings.NewReader(strings.Repeat("a", 1<<10))); err != nil {
+		t.Errorf("a list of exactly the limit: %v", err)
+	}
+}
+
+// An error body goes into the log through the scan error.
+func TestErrSnippet(t *testing.T) {
+	page := "<html>\n<body>\x1b[2J\x1b[31m\n  502   Bad Gateway\r\n" + strings.Repeat("<p>padding</p>\n", 500) + "</body></html>"
+	got := errSnippet([]byte(page))
+	if len(got) > 200+len("…") || !strings.HasSuffix(got, "…") {
+		t.Errorf("snippet has %d bytes: %q", len(got), got)
+	}
+	for _, r := range got {
+		if !unicode.IsPrint(r) {
+			t.Errorf("snippet %q contains %U", got, r)
+		}
+	}
+	if !strings.HasPrefix(got, "<html> <body>") || !strings.Contains(got, "502 Bad Gateway") {
+		t.Errorf("snippet = %q, want the text on one line", got)
+	}
+	if got := errSnippet([]byte(`{"error":"invalid api key"}`)); got != `{"error":"invalid api key"}` {
+		t.Errorf("short body changed: %q", got)
+	}
+	// Cut between characters, never inside one; bytes that are no text become "?".
+	if got := errSnippet([]byte(strings.Repeat("ü", 150))); got != strings.Repeat("ü", 100)+"…" {
+		t.Errorf("snippet of 2-byte characters = %q", got)
+	}
+	if got := errSnippet([]byte("bad \x9b31m bytes \xff")); got != "bad ?31m bytes ?" {
+		t.Errorf("snippet of invalid UTF-8 = %q", got)
 	}
 }
