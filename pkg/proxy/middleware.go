@@ -1,9 +1,11 @@
 package proxy
 
 import (
+	"crypto/subtle"
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -15,13 +17,25 @@ func authMiddleware(token string, next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got := r.Header.Get("Authorization")
-		if got == "Bearer "+token || got == token {
+		if tokenMatches(r.Header.Get("Authorization"), token) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		writeError(w, http.StatusUnauthorized, "authentication_error", "invalid_api_key", "invalid or missing proxy auth token")
 	})
+}
+
+// tokenMatches reports whether an Authorization header carries the token,
+// with or without "Bearer ". The comparison takes the same time wherever the
+// first wrong byte is, so response times do not tell how much of a guess was
+// right. (A different length still shows.)
+func tokenMatches(header, token string) bool {
+	want := []byte(token)
+	ok := subtle.ConstantTimeCompare([]byte(header), want)
+	if rest, found := strings.CutPrefix(header, "Bearer "); found {
+		ok |= subtle.ConstantTimeCompare([]byte(rest), want)
+	}
+	return ok == 1
 }
 
 // loggingMiddleware logs request method, path, status, duration and, for a
