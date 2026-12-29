@@ -73,7 +73,10 @@ func TestRescanCatalog_FirstScanKeepsBundledEntries(t *testing.T) {
 	orig := cfgFile
 	t.Cleanup(func() { cfgFile = orig })
 	cfgFile = filepath.Join(dir, "config.yaml")
-	bundled := &catalog.Catalog{Version: 1, Entries: []catalog.CatalogEntry{{ProviderID: "groq2", ModelID: "m", IsFree: true}}}
+	bundled := &catalog.Catalog{Version: 1, Entries: []catalog.CatalogEntry{
+		{ProviderID: "groq2", ModelID: "m", IsFree: true},
+		{ProviderID: "not-in-config", ModelID: "m", IsFree: true},
+	}}
 	if err := catalog.Save(bundled, filepath.Join(dir, "catalog.json")); err != nil {
 		t.Fatal(err)
 	}
@@ -86,8 +89,8 @@ func TestRescanCatalog_FirstScanKeepsBundledEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Entries) != 1 {
-		t.Errorf("own catalog has %d entries after the scan, want the 1 bundled entry", len(got.Entries))
+	if len(got.Entries) != 1 || got.Entries[0].ProviderID != "groq2" {
+		t.Errorf("own catalog after the scan = %+v, want only the bundled entry of groq2", got.Entries)
 	}
 }
 

@@ -12,7 +12,7 @@ func TestKeepUnscanned(t *testing.T) {
 		{ProviderID: "gemini", ModelID: "g1"},
 		{ProviderID: "gemini", ModelID: "g2"},
 	}}
-	cur := &Catalog{Entries: []CatalogEntry{
+	cur := &Catalog{Providers: []string{"groq", "gemini"}, Entries: []CatalogEntry{
 		{ProviderID: "groq", ModelID: "new-groq"},
 	}}
 
