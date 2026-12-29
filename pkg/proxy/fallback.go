@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
@@ -939,7 +940,7 @@ const (
 // because providers quote the request in it; proxy.error_log has it.
 func upstreamErrSnippet(resp *Response, err error) string {
 	if err != nil {
-		return fmt.Sprintf(" (%v)", err)
+		return printable(fmt.Sprintf(" (%v)", err))
 	}
 	if resp == nil || len(resp.Body) == 0 {
 		return ""
@@ -951,7 +952,26 @@ func upstreamErrSnippet(resp *Response, err error) string {
 	if len(msg) > 200 {
 		msg = msg[:200] + "…"
 	}
-	return " (" + msg + ")"
+	return " (" + printable(msg) + ")"
+}
+
+// printable replaces every character that is not printable, and every byte
+// that is not UTF-8, with "?". The text comes from a provider: escape codes
+// in it would drive the terminal that shows the log (clear it, retitle it,
+// recolour what follows).
+func printable(s string) string {
+	s = strings.ToValidUTF8(s, "?") // also mends a character cut in half above
+	for _, r := range s {
+		if !unicode.IsPrint(r) {
+			return strings.Map(func(r rune) rune {
+				if unicode.IsPrint(r) {
+					return r
+				}
+				return '?'
+			}, s)
+		}
+	}
+	return s // the usual case: nothing to replace, nothing allocated
 }
 
 // estimateTokens gives a rough token count for a message list (4 chars ≈ 1 token).

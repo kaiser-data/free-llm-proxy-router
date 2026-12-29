@@ -50,7 +50,9 @@ func loggingMiddleware(next http.Handler) http.Handler {
 		if m := w.Header().Get("X-Used-Model"); m != "" {
 			model = fmt.Sprintf(" model=%q", m) // quoted: the provider chose the name
 		}
-		log.Printf("%s %s %d %v%s", r.Method, r.URL.Path, rw.status, time.Since(start), model)
+		// EscapedPath, not Path: a decoded %0A in the path would start a new
+		// line and let a client write log lines of its own.
+		log.Printf("%s %s %d %v%s", r.Method, r.URL.EscapedPath(), rw.status, time.Since(start), model)
 	})
 }
 
