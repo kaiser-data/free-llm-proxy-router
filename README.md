@@ -4,7 +4,7 @@
 
 ### When one free LLM says no, the next one answers.
 
-**One OpenAI-compatible proxy for all your free LLM tiers: Groq, Gemini, OpenRouter, Cerebras, NVIDIA and more.**<br>
+**A free LLM router and proxy: one OpenAI-compatible API endpoint for Groq, Gemini, OpenRouter, Cerebras, NVIDIA and more.**<br>
 **It finds the free models, moves on when one hits its rate limit, and your tool gets one normal answer.**
 
 **376 free models** · **13 providers** · **one 9 MB Go binary** · **runs on a Raspberry Pi Zero 2 W**
