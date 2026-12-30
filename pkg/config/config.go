@@ -28,7 +28,7 @@ type Config struct {
 //     margin: 1.2
 //
 // Every key besides name lands in Settings, including the shared
-// unknown: keep|drop. pkg/strategy validates them (BuildFilters).
+// unknown: keep|drop and fall_through: true|false. pkg/strategy validates them (BuildFilters).
 type FilterConfig struct {
 	Name     string         `mapstructure:"name"`
 	Settings map[string]any `mapstructure:",remain"`

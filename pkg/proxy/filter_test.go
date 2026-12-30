@@ -153,6 +153,22 @@ func TestFilters_OpenRouterFreeFollowsUnknownPolicy(t *testing.T) {
 	})
 }
 
+// A filter that fall_through switched off must not rule out openrouter/free
+// later in the same request.
+func TestFilters_FallThroughReachesOpenRouterFree(t *testing.T) {
+	or := newRecorder(t)
+	fc := filterChain(t,
+		[]catalog.CatalogEntry{{ProviderID: "openrouter", ModelID: "no-tools", IsFree: true, Metadata: map[string]any{"tool_call": false}}},
+		[]config.ProviderConfig{{ID: "openrouter", BaseURL: or.URL, Enabled: true}},
+		config.FilterConfig{Name: "tool-calling", Settings: map[string]any{"unknown": "drop", "fall_through": true}})
+	if _, err := fc.Execute(context.Background(), toolReq()); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(or.models(), ","); got != "openrouter/free" {
+		t.Errorf("called %s, want only openrouter/free", got)
+	}
+}
+
 // No model fits: the client gets a 400 naming the filters, not a 503 that
 // SDKs would retry forever, and no upstream is called.
 func TestServer_NoModelFitsIs400(t *testing.T) {
