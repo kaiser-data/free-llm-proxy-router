@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
@@ -63,6 +64,26 @@ func TestScanAll_OldEntriesOfProviderWithoutFreeModels(t *testing.T) {
 				t.Errorf("%d old entries left, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+// Since 28 Dec 2026 ModelScope lists 41 models twice, as "model" and as
+// "model:auto". They count once; a model listed only as ":auto" stays.
+func TestScanAll_AutoVariantCountsOnce(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"data":[{"id":"zai/glm-5.2"},{"id":"zai/glm-5.2:auto"},{"id":"qwen/qwen4:auto"},{"id":"qwen/qwen4"},{"id":"zai/glm-5.4:auto"}]}`)
+	}))
+	defer srv.Close()
+	cat, err := NewDispatcher().ScanAll(context.Background(), []config.ProviderConfig{{ID: "modelscope", BaseURL: srv.URL, Enabled: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range cat.Entries {
+		got = append(got, e.ModelID)
+	}
+	if want := "zai/glm-5.2 qwen/qwen4 zai/glm-5.4:auto"; strings.Join(got, " ") != want {
+		t.Errorf("scanned %v, want %s", got, want)
 	}
 }
 

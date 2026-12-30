@@ -2185,22 +2185,6 @@
     },
     {
       "provider_id": "modelscope",
-      "model_id": "MedAIBase/AntAngelMed:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053601265Z",
-      "last_verified_at": "2026-12-28T15:22:32.053601325Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "MiniMax/MiniMax-M1-80k:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053602828Z",
-      "last_verified_at": "2026-12-28T15:22:32.053602878Z"
-    },
-    {
-      "provider_id": "modelscope",
       "model_id": "MiniMax/MiniMax-M2.5:auto",
       "is_free": true,
       "tier_type": "free",
@@ -2217,155 +2201,11 @@
     },
     {
       "provider_id": "modelscope",
-      "model_id": "MiniMax/MiniMax-M3:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053607306Z",
-      "last_verified_at": "2026-12-28T15:22:32.053607366Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "OpenGVLab/InternVL3_5-241B-A28B:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053610382Z",
-      "last_verified_at": "2026-12-28T15:22:32.053610432Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "PaddlePaddle/ERNIE-4.5-0.3B-PT:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053612005Z",
-      "last_verified_at": "2026-12-28T15:22:32.053612065Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "PaddlePaddle/ERNIE-4.5-21B-A3B-PT:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053613698Z",
-      "last_verified_at": "2026-12-28T15:22:32.053613749Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "PaddlePaddle/ERNIE-4.5-300B-A47B-PT:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053615231Z",
-      "last_verified_at": "2026-12-28T15:22:32.053615281Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "PaddlePaddle/ERNIE-4.5-VL-28B-A3B-PT:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053616884Z",
-      "last_verified_at": "2026-12-28T15:22:32.053616935Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "Qwen/Qwen3.5-122B-A10B:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053619479Z",
-      "last_verified_at": "2026-12-28T15:22:32.053619539Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "Qwen/Qwen3.5-27B:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053620892Z",
-      "last_verified_at": "2026-12-28T15:22:32.053620952Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "Qwen/Qwen3.5-35B-A3B:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053622314Z",
-      "last_verified_at": "2026-12-28T15:22:32.053622374Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "Qwen/Qwen3.5-397B-A17B:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053623667Z",
-      "last_verified_at": "2026-12-28T15:22:32.053623727Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "Qwen/Qwen3.8-27B:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053625039Z",
-      "last_verified_at": "2026-12-28T15:22:32.0536251Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "Qwen/Qwen3.8-Flash-Next:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053626552Z",
-      "last_verified_at": "2026-12-28T15:22:32.053626613Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "Qwen/Qwen4-35B-A3B:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053627975Z",
-      "last_verified_at": "2026-12-28T15:22:32.053628025Z"
-    },
-    {
-      "provider_id": "modelscope",
       "model_id": "Shanghai_AI_Laboratory/Intern-S1-Pro:auto",
       "is_free": true,
       "tier_type": "free",
       "discovered_at": "2026-12-28T15:22:32.053629588Z",
       "last_verified_at": "2026-12-28T15:22:32.053629638Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "Shanghai_AI_Laboratory/Intern-S1-mini:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053631191Z",
-      "last_verified_at": "2026-12-28T15:22:32.053631251Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "Shanghai_AI_Laboratory/Intern-S1:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053632644Z",
-      "last_verified_at": "2026-12-28T15:22:32.053632694Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "Shanghai_AI_Laboratory/Intern-S2-Preview:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053634307Z",
-      "last_verified_at": "2026-12-28T15:22:32.053634357Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "XGenerationLab/XiYanSQL-QwenCoder-32B-2412:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.05363602Z",
-      "last_verified_at": "2026-12-28T15:22:32.05363607Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "XGenerationLab/XiYanSQL-QwenCoder-32B-2504:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053637433Z",
-      "last_verified_at": "2026-12-28T15:22:32.053637493Z"
     },
     {
       "provider_id": "modelscope",
@@ -2382,30 +2222,6 @@
       "tier_type": "free",
       "discovered_at": "2026-12-28T15:22:32.053640318Z",
       "last_verified_at": "2026-12-28T15:22:32.053640368Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "XingChen-AGI/Xing4.0-29B-A4B:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053641821Z",
-      "last_verified_at": "2026-12-28T15:22:32.053641881Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "XingChen-AGI/Xing4.0-29B-Intent:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053643273Z",
-      "last_verified_at": "2026-12-28T15:22:32.053643334Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "XingChen-AGI/Xing4.1-Preview:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053644656Z",
-      "last_verified_at": "2026-12-28T15:22:32.053644716Z"
     },
     {
       "provider_id": "modelscope",
@@ -2433,14 +2249,6 @@
     },
     {
       "provider_id": "modelscope",
-      "model_id": "ZhipuAI/GLM-4.7-Flash:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053650177Z",
-      "last_verified_at": "2026-12-28T15:22:32.053650226Z"
-    },
-    {
-      "provider_id": "modelscope",
       "model_id": "ZhipuAI/GLM-4.7:auto",
       "is_free": true,
       "tier_type": "free",
@@ -2454,14 +2262,6 @@
       "tier_type": "free",
       "discovered_at": "2026-12-28T15:22:32.053652671Z",
       "last_verified_at": "2026-12-28T15:22:32.053652731Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "ZhipuAI/GLM-5.2:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053653893Z",
-      "last_verified_at": "2026-12-28T15:22:32.053653953Z"
     },
     {
       "provider_id": "modelscope",
@@ -2505,67 +2305,11 @@
     },
     {
       "provider_id": "modelscope",
-      "model_id": "deepseek-ai/DeepSeek-V4-Flash-0731:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.05367351Z",
-      "last_verified_at": "2026-12-28T15:22:32.05367356Z"
-    },
-    {
-      "provider_id": "modelscope",
       "model_id": "deepseek-ai/DeepSeek-V4-Flash:auto",
       "is_free": true,
       "tier_type": "free",
       "discovered_at": "2026-12-28T15:22:32.053674963Z",
       "last_verified_at": "2026-12-28T15:22:32.053675013Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "deepseek-ai/DeepSeek-V4-Pro-0813:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053676345Z",
-      "last_verified_at": "2026-12-28T15:22:32.053676405Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "deepseek-ai/DeepSeek-V4-Pro:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053677728Z",
-      "last_verified_at": "2026-12-28T15:22:32.053677778Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053679241Z",
-      "last_verified_at": "2026-12-28T15:22:32.053679301Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1214:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053680663Z",
-      "last_verified_at": "2026-12-28T15:22:32.053680713Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "deepseek-ai/DeepSeek-V4.1-Flash:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053682046Z",
-      "last_verified_at": "2026-12-28T15:22:32.053682096Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "early-access/EA-29B-A4B:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053683709Z",
-      "last_verified_at": "2026-12-28T15:22:32.053683759Z"
     },
     {
       "provider_id": "modelscope",
@@ -2609,22 +2353,6 @@
     },
     {
       "provider_id": "modelscope",
-      "model_id": "meituan-longcat/LongCat-Flash-Lite:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053692305Z",
-      "last_verified_at": "2026-12-28T15:22:32.053692355Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "mistralai/Mistral-Large-Instruct-2407:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053693878Z",
-      "last_verified_at": "2026-12-28T15:22:32.053693938Z"
-    },
-    {
-      "provider_id": "modelscope",
       "model_id": "moonshotai/Kimi-K2.5:auto",
       "is_free": true,
       "tier_type": "free",
@@ -2649,67 +2377,11 @@
     },
     {
       "provider_id": "modelscope",
-      "model_id": "moonshotai/Kimi-K3.1-Pro:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053699168Z",
-      "last_verified_at": "2026-12-28T15:22:32.053699218Z"
-    },
-    {
-      "provider_id": "modelscope",
       "model_id": "moonshotai/Kimi-K3:auto",
       "is_free": true,
       "tier_type": "free",
       "discovered_at": "2026-12-28T15:22:32.05370049Z",
       "last_verified_at": "2026-12-28T15:22:32.05370055Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "nex-agi/Nex-N2.5-Pro:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053702013Z",
-      "last_verified_at": "2026-12-28T15:22:32.053702073Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "nex-agi/Nex-N2.5-mini:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053703416Z",
-      "last_verified_at": "2026-12-28T15:22:32.053703476Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "opencompass/CompassJudger-1-32B-Instruct:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053705009Z",
-      "last_verified_at": "2026-12-28T15:22:32.053705069Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "stepfun-ai/Step-3.5-Flash:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053706421Z",
-      "last_verified_at": "2026-12-28T15:22:32.053706471Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "stepfun-ai/Step-3.7-Flash:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053707724Z",
-      "last_verified_at": "2026-12-28T15:22:32.053707774Z"
-    },
-    {
-      "provider_id": "modelscope",
-      "model_id": "stepfun-ai/Step-5-Preview:auto",
-      "is_free": true,
-      "tier_type": "free",
-      "discovered_at": "2026-12-28T15:22:32.053709006Z",
-      "last_verified_at": "2026-12-28T15:22:32.053709066Z"
     },
     {
       "provider_id": "modelscope",

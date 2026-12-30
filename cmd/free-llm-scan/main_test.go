@@ -62,6 +62,20 @@ func TestEnrichCatalog(t *testing.T) {
 	}
 }
 
+// A model listed as "model" and "model:auto" would count twice in the
+// "N free models" headline.
+func TestBundledCatalogHasNoAutoDoubles(t *testing.T) {
+	cat, err := catalog.Load("../../configs/catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range cat.Entries {
+		if base, ok := strings.CutSuffix(e.ModelID, ":auto"); ok && cat.Find(e.ProviderID, base) != nil {
+			t.Errorf("%s lists %s twice", e.ProviderID, base)
+		}
+	}
+}
+
 // A provider dropped from the config stays in the bundled list, and in the
 // "N free models" headline, until the next weekly refresh.
 func TestBundledCatalogHasOnlyConfiguredProviders(t *testing.T) {
