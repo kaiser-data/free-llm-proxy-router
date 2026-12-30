@@ -7,7 +7,7 @@
 **One Go binary turns every free LLM tier you have into a single OpenAI-compatible endpoint.**<br>
 **When Groq says 429, your request moves on to Gemini, Cerebras or OpenRouter, and your tool never notices.**
 
-**370 free models, found for you** · **fallback across 13 providers** · **runs on a Pi Zero**
+**376 free models, found for you** · **fallback across 13 providers** · **runs on a Pi Zero**
 
 [![CI](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kaiser-data/free-llm-proxy-router?color=2f7a4b)](https://github.com/kaiser-data/free-llm-proxy-router/releases/latest)
@@ -45,7 +45,7 @@ Other small gateways route to models you list by hand. This one **finds the free
 
 | | |
 |---|---|
-| **370 free models from 13 providers, found for you** | Discovered by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale, no model names to type. |
+| **376 free models from 13 providers, found for you** | Discovered by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale, no model names to type. |
 | **Fallback that reads the error** | A `429` waits out the provider's own reset time, a `404` retires the model for an hour, a bad key tries your next key, an empty reply tries another model. Your tool sees one normal `200` ([full table](#how-it-works)). |
 | **Prebuilt for the boards agents run on** | Pi Zero and Pi 1 (`armv6`), 32-bit Pi OS (`armv7`), RISC-V (`riscv64`), plus arm64, amd64, macOS and Windows, as archives and `.deb`/`.rpm`/`.apk`. One `curl \| sh` picks the right one. |
 | **One 9 MB binary** | Static Go, no runtime, no database. |
@@ -53,9 +53,9 @@ Other small gateways route to models you list by hand. This one **finds the free
 | **Under 0.5 ms to route a request** | On one Jetson Orin Nano core with a 3000-model catalog, 25× faster than v0.1.8 ([#42](https://github.com/kaiser-data/free-llm-proxy-router/pull/42), [#111](https://github.com/kaiser-data/free-llm-proxy-router/pull/111)). |
 | **A 429 adds under a millisecond** | The next free model answers and your tool sees a normal `200` ([benchmark](#what-failover-costs-you)). |
 | **Official free tiers only** | The API keys providers hand out. No OAuth tricks, no reused consumer sessions, no credit card. |
-| **About 10.7k lines of Go** | Readable in an afternoon. 241 tests, all run under the race detector in CI. |
+| **About 10.8k lines of Go** | Readable in an afternoon. 274 tests, all run under the race detector in CI. |
 
-<sub>Measured on v0.1.20 (18 Dec 2026). Binary sizes are the published release assets: 8.3 MB (riscv64) to 9.4 MB (amd64). Idle RAM on `linux/arm64` (Jetson Orin Nano, median of 5 runs, 20 Dec 2026). Routing time on one Jetson Orin Nano core, which is much faster than a Pi Zero. Model counts from the catalog scan of 21 Dec 2026.</sub>
+<sub>Measured on v0.1.20 (18 Dec 2026). Binary sizes are the published release assets: 8.3 MB (riscv64) to 9.4 MB (amd64). Idle RAM on `linux/arm64` (Jetson Orin Nano, median of 5 runs, 20 Dec 2026). Routing time on one Jetson Orin Nano core, which is much faster than a Pi Zero. Model counts from the catalog scan of 28 Dec 2026.</sub>
 
 ## The idea
 
@@ -102,7 +102,7 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 | Install | one static binary, about 9 MB | Node or Python runtime, Docker, often a database |
 | Scope | **free tiers only**: official, recharging, no card | paid, free and subscription logins |
 | Terms of service | official API keys only, no OAuth or session reuse | some route through consumer subscriptions |
-| Code you have to trust | about 10.7k lines of Go (tests not counted), readable in an afternoon | very large codebases |
+| Code you have to trust | about 10.8k lines of Go (tests not counted), readable in an afternoon | very large codebases |
 | Free-model catalog | discovered from the providers' model APIs, [refreshed weekly](FREE_MODELS.md) | curated lists |
 | Prebuilt for | Linux (amd64, arm64, armv6 for the Pi Zero, armv7, riscv64), macOS, Windows; benchmarked on a Mac, a Jetson Orin Nano and a Pi Zero 2 W so far | servers |
 
@@ -110,19 +110,28 @@ LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great whe
 
 ## What's new
 
-Latest release: [**v0.1.23**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.23) (23 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+Latest release: [**v0.1.24**](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.24) (30 Dec 2026). Full notes on the [releases page](https://github.com/kaiser-data/free-llm-proxy-router/releases); credits in [Contributors](#contributors).
+
+- **Fallback keeps going where it used to give up.** A short Groq limit no longer rests a model until the daily reset. A prompt that is too long for one model goes to larger ones. One rejected key no longer rests its whole provider, `openrouter/free` really is asked last, and `parallel` reaches every provider ([#137](https://github.com/kaiser-data/free-llm-proxy-router/pull/137)). Prompts sent as text parts are now counted, so they no longer go to models that are too small ([#136](https://github.com/kaiser-data/free-llm-proxy-router/pull/136)).
+- **Updating the model list no longer loses models.** `free-llm-scan update` keeps the models of a provider that is down or has no key, and keeps context windows and tool support when models.dev is down ([#138](https://github.com/kaiser-data/free-llm-proxy-router/pull/138)). Providers you remove from your config are dropped ([#140](https://github.com/kaiser-data/free-llm-proxy-router/pull/140)).
+- **You always see which model answered,** in `X-Used-Model` and in the log, also for cached answers and models you name yourself ([#135](https://github.com/kaiser-data/free-llm-proxy-router/pull/135)).
+- **Safer logs and scans.** The normal log no longer contains the text of rejected requests, which can quote your prompt ([#139](https://github.com/kaiser-data/free-llm-proxy-router/pull/139)). Text from outside can't forge log lines, and a provider's model list is read only up to 16 MB ([#144](https://github.com/kaiser-data/free-llm-proxy-router/pull/144)).
+- **376 free models from 13 providers** (was 390 from 14), plus 721 on a free monthly credit. Api.Airforce now marks all its models as paid ([#132](https://github.com/kaiser-data/free-llm-proxy-router/pull/132)), and models that ModelScope lists twice count once ([#145](https://github.com/kaiser-data/free-llm-proxy-router/pull/145)).
+- **Removed:** `free-llm-scan refresh-llm`. Use `free-llm-scan update`, and change any cron job that calls the old command ([#139](https://github.com/kaiser-data/free-llm-proxy-router/pull/139)).
+
+In [v0.1.23](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.23) (23 Dec 2026):
 
 - **Copes when a free tier disappears.** Mistral's free plan no longer includes API use: every chat request is answered with `402 Payment Required`. The proxy now rests such a key for an hour and tries the next one, or skips the provider. Before, one request could spend up to three attempts on it. If only one model costs money, only that model rests ([#129](https://github.com/kaiser-data/free-llm-proxy-router/pull/129)).
 - **390 free models from 14 providers:** Mistral is no longer listed as free. If you pay for it, its block is still in [`configs/config.example.yaml`](configs/config.example.yaml), commented out.
+
+<details>
+<summary>Earlier releases: v0.1.9 to v0.1.22</summary>
 
 In [v0.1.22](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.22) (22 Dec 2026):
 
 - **Back at once after a network drop.** When no provider can be reached, the proxy now blames the network and cools nothing down, so the best model answers as soon as the network returns. Before, models tried while offline sat out for five minutes ([#126](https://github.com/kaiser-data/free-llm-proxy-router/pull/126)).
 - **A full answer cache no longer slows the proxy down:** 166 → 2,010 requests per second with 16 clients and 16 KB prompts on a Jetson Orin Nano (four cores). Only a busy, shared proxy fills its cache. Peak memory under that load rose from 69 to 94 MiB; [`GOMEMLIMIT`](#run-it-on-a-10-board) keeps it low ([#127](https://github.com/kaiser-data/free-llm-proxy-router/pull/127)).
 - **420 free models instead of 426:** six Mistral OCR models cannot chat and are filtered out. The start-up log now counts free models and monthly-credit models separately ([#125](https://github.com/kaiser-data/free-llm-proxy-router/pull/125)).
-
-<details>
-<summary>Earlier releases: v0.1.9 to v0.1.21</summary>
 
 In [v0.1.21](https://github.com/kaiser-data/free-llm-proxy-router/releases/tag/v0.1.21) (21 Dec 2026):
 
@@ -465,7 +474,7 @@ configs/            bundled config and the free-model catalog
 ## Development
 
 ```bash
-go test -race ./...    # 241 tests
+go test -race ./...    # 274 tests
 go vet ./...
 make build
 ```
