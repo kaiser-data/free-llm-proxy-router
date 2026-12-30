@@ -326,7 +326,7 @@ Tool support comes from OpenRouter's own model list, or else from models.dev (fi
 
 ## Providers
 
-One key is enough to start, and every extra key adds capacity. The providers that are on by default serve **about 320 free models** (scan of 21 Dec 2026, corrected 26 Dec). [`FREE_MODELS.md`](FREE_MODELS.md), refreshed every Monday, has the current count: about 370 free-tier models in all, plus about 690 that run on a free monthly credit (Vercel AI Gateway, BazaarLink and others); those providers, and a few smaller free ones, ship disabled. **These providers are on by default and stay idle until their key is set:**
+One key is enough to start, and every extra key adds capacity. The providers that are on by default serve **about 330 free models** (scan of 28 Dec 2026). [`FREE_MODELS.md`](FREE_MODELS.md), refreshed every Monday, has the current count. The providers with a free monthly credit (Vercel AI Gateway, BazaarLink and others) and a few smaller free ones ship disabled. **These providers are on by default and stay idle until their key is set:**
 
 | Provider | Free models (scan of 7 Dec 2026) | Key env var | Get a key |
 |---|---:|---|---|
@@ -487,7 +487,7 @@ make build
 
 Running this behind an agent, a bot, a home-lab service or a board in a drawer? **Show it.** Open a [showcase issue](https://github.com/kaiser-data/free-llm-proxy-router/issues/new?template=showcase.yml) with what you built, the board or machine it runs on, and which strategy you use. Projects that people share land in this list, and real setups decide what gets built next.
 
-- **[ZeroClaw on a Raspberry Pi Zero 2 W](https://github.com/kaiser-data/zeroclaw-pizero-setup)** (our own setup): the [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw) agent and this proxy share one 512 MB board and answer on Telegram, strategy `auto`. Together they used about 50 MiB while chatting, and at least 264 MiB stayed available. When we made the first provider answer `429`, the agent still had its reply 1.6 s after it started.<br><sub>Proxy v0.1.21, ZeroClaw 0.9.1, chats from the command line, one run each, 21 Dec 2026.</sub>
+- **[ZeroClaw on a Raspberry Pi Zero 2 W](https://github.com/kaiser-data/zeroclaw-pizero-setup)** (our own setup, [story on Medium](https://medium.com/@kaiserdata/my-ai-assistant-fits-in-50-mb-of-ram-1d393bd48cfa)): a personal assistant on Telegram that takes text and voice messages, searches the web, calculates and keeps notes. The [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw) agent and this proxy (strategy `auto`) share one 512 MB board and together used about 50 MiB while chatting. When we made the first provider answer `429`, the agent still had its reply 1.6 s after it started. Voice recordings go from ZeroClaw straight to Groq, not through this proxy. The bot is set up for one user, without shell or file access.<br><sub>Proxy v0.1.21, ZeroClaw 0.9.1, measured from the command line, one run each, 21 Dec 2026. Voice messages: Telegram, 23 Dec 2026.</sub>
 
 ## Contributors
 
