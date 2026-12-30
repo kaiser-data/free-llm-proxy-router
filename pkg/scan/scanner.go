@@ -65,6 +65,7 @@ func (d *Dispatcher) ScanAll(ctx context.Context, providers []config.ProviderCon
 			log.Printf("scan: %s error: %v — continuing", p.ID, err)
 			continue
 		}
+		entries = dropAutoDoubles(entries)
 		entries = dropNonChat(entries)
 		if n := len(entries); n > 0 {
 			if entries = dropInvalidIDs(entries); len(entries) < n {
@@ -75,6 +76,23 @@ func (d *Dispatcher) ScanAll(ctx context.Context, providers []config.ProviderCon
 		log.Printf("scan: %s → %d entries", p.ID, len(entries))
 	}
 	return cat, nil
+}
+
+// dropAutoDoubles removes "model:auto" where the provider also lists "model",
+// as ModelScope does since 28 Dec 2026. Such a pair would count twice, and one
+// request could try the same model twice. A model listed only as ":auto" stays.
+func dropAutoDoubles(entries []catalog.CatalogEntry) []catalog.CatalogEntry {
+	listed := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		listed[e.ModelID] = true
+	}
+	out := entries[:0]
+	for _, e := range entries {
+		if base, ok := strings.CutSuffix(e.ModelID, ":auto"); !ok || !listed[base] {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // dropNonChat removes embedders, classifiers and other models that cannot
