@@ -41,7 +41,7 @@ func TestErrorLog_OffWhenPathEmpty(t *testing.T) {
 	if l != nil || err != nil {
 		t.Fatalf("want nil log, got %v %v", l, err)
 	}
-	l.record("p", "m", nil, errors.New("x"), "r") // nil-safe
+	l.record("p", "m", nil, 0, nil, errors.New("x"), "r") // nil-safe
 	if err := l.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -55,9 +55,9 @@ func TestErrorLog_RecordsStatusAndTruncatedMessage(t *testing.T) {
 	}
 	defer l.Close()
 
-	l.record("groq", "gpt-oss-20b", &Response{StatusCode: 400, Body: []byte("{\"error\":\n  \"bad\"}")}, nil, "bad request")
-	l.record("llm7", "m", nil, errors.New("dial tcp: timeout"), "network error")
-	l.record("zai", "glm", &Response{StatusCode: 429, Body: []byte(strings.Repeat("x", 2000))}, nil, "rate limited")
+	l.record("groq", "gpt-oss-20b", nil, 0, &Response{StatusCode: 400, Body: []byte("{\"error\":\n  \"bad\"}")}, nil, "bad request")
+	l.record("llm7", "m", nil, 0, nil, errors.New("dial tcp: timeout"), "network error")
+	l.record("zai", "glm", nil, 0, &Response{StatusCode: 429, Body: []byte(strings.Repeat("x", 2000))}, nil, "rate limited")
 
 	recs := readErrorLog(t, path)
 	if len(recs) != 3 {
@@ -84,7 +84,7 @@ func TestErrorLog_RotatesAtCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	l.record("p", "m", &Response{StatusCode: 500}, nil, "server error")
+	l.record("p", "m", nil, 0, &Response{StatusCode: 500}, nil, "server error")
 
 	if st, err := os.Stat(path + ".1"); err != nil || st.Size() != errorLogMaxBytes-10 {
 		t.Fatalf("old file not moved to .1: %v", err)
@@ -119,6 +119,49 @@ func TestFallbackChain_WritesErrorLog(t *testing.T) {
 	if r := recs[0]; r.Provider != "testprovider" || r.Model != "m" || r.Status != 400 ||
 		!strings.Contains(r.Message, "reasoning_content") || r.Reason == "" {
 		t.Errorf("got %+v", r)
+	}
+}
+
+// Every line says how long the prompt was and whether the request had tools, so
+// a real context limit and a model without tool support stand out among the
+// other errors. False and 0 are written out: older lines have neither field.
+func TestErrorLog_SaysPromptSizeAndTools(t *testing.T) {
+	const tools = `"tools":[{"type":"function","function":{"name":"f"}}],`
+	prompt := strings.Repeat("abcd", 100) // about 100 tokens
+	cases := []struct {
+		name, model, tools, prompt string
+		offline                    bool
+		want                       string
+	}{
+		{"with tools", "auto", tools, prompt, false, `"est_prompt_tokens":100,"had_tools":true`},
+		{"without tools", "auto", "", prompt, false, `"est_prompt_tokens":100,"had_tools":false`},
+		{"empty tools list", "auto", `"tools":[],`, prompt, false, `"est_prompt_tokens":100,"had_tools":false`},
+		{"very short prompt", "auto", "", "hi", false, `"est_prompt_tokens":0,"had_tools":false`},
+		{"pinned model", "m", tools, prompt, false, `"est_prompt_tokens":100,"had_tools":true`},
+		{"no answer", "auto", tools, prompt, true, `"est_prompt_tokens":100,"had_tools":true`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Error(w, `{"error":{"message":"no"}}`, http.StatusBadRequest)
+			}))
+			defer up.Close()
+			if c.offline {
+				up.Close()
+			}
+			errFile := filepath.Join(t.TempDir(), "errors.jsonl")
+			captureLog(t)
+			post(singleProviderServer(up.URL, func(cfg *config.Config) { cfg.Proxy.ErrorLog = errFile }),
+				`{"model":"`+c.model+`",`+c.tools+`"messages":[{"role":"user","content":"`+c.prompt+`"}]}`)
+
+			b, _ := os.ReadFile(errFile)
+			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+			for _, line := range lines {
+				if !strings.Contains(line, c.want) {
+					t.Errorf("line misses %s:\n%s", c.want, line)
+				}
+			}
+		})
 	}
 }
 
