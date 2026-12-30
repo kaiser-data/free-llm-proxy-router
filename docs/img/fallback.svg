@@ -23,7 +23,7 @@
   <text x="314" y="126" class="sans" font-size="12" fill="#b9b4a7" letter-spacing="1">ONE GO BINARY</text>
   <text x="314" y="154" class="sans" font-size="18" font-weight="700" fill="#ffffff">free-llm-proxy</text>
   <text x="314" y="178" class="mono" font-size="12.5" fill="#e9e5da">127.0.0.1:8080/v1</text>
-  <text x="314" y="212" class="sans" font-size="13" fill="#d8d3c6">ranks 257 free models,</text>
+  <text x="314" y="212" class="sans" font-size="13" fill="#d8d3c6">ranks the free models,</text>
   <text x="314" y="231" class="sans" font-size="13" fill="#d8d3c6">skips cooled-down ones,</text>
   <text x="314" y="250" class="sans" font-size="13" fill="#d8d3c6">moves on when one fails</text>
 
@@ -52,7 +52,7 @@
   <text x="592" y="213" class="sans" font-size="12.5" fill="#8a8578">waiting, not needed this time</text>
 
   <rect x="576" y="236" width="318" height="52" rx="9" fill="#ffffff" stroke="#dedad0"/>
-  <text x="592" y="258" class="mono" font-size="13" fill="#6b675e">mistral · nvidia-nim · …</text>
+  <text x="592" y="258" class="mono" font-size="13" fill="#6b675e">nvidia-nim · huggingface · …</text>
   <text x="592" y="277" class="sans" font-size="12.5" fill="#8a8578">ranked by the strategy you pick</text>
 
   <rect x="576" y="300" width="318" height="52" rx="9" fill="#ffffff" stroke="#dedad0"/>
