@@ -149,6 +149,12 @@ func (s *Server) UpdateConfig(cfg *config.Config) error {
 		return err
 	}
 	s.conf.Store(&configState{cfg: cfg, filters: filters, errorLog: elog})
+	if prev != nil && prev.cfg.Proxy.AuthToken != cfg.Proxy.AuthToken {
+		// authMiddleware holds the token the proxy started with. Without this
+		// line the log only says "config hot-reloaded", and whoever replaced
+		// a leaked token would think the old one had stopped working.
+		log.Printf("proxy: auth_token changed, but it is only read at start — restart the proxy to apply it (until then the previous setting stays in force)")
+	}
 	if prev != nil && prev.errorLog != nil && prev.errorLog != elog {
 		// In-flight requests may still hold the old log; a write after
 		// Close is dropped (record checks f under its lock).

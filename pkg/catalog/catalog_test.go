@@ -107,3 +107,70 @@ func TestFreeEntries_SkipsNonChatModels(t *testing.T) {
 		t.Errorf("FreeEntries = %+v, want only the chat model", got)
 	}
 }
+
+// A model ID is whatever a provider's list says. Only IDs that can be logged
+// and printed as they are may be used.
+func TestValidModelID(t *testing.T) {
+	for id, want := range map[string]bool{
+		"meta-llama/llama-3.3-70b-instruct:free": true,
+		"@cf/meta/llama-3.1-8b-instruct":         true,
+		"Qwen/Qwen3-Coder (free)":                true,
+		"通义千问-plus":                              true,
+		"":                                       false,
+		"llama\n2026/12/29 10:00:00 proxy: shutting down": false, // forged log line
+		"llama\r":                    false,
+		"llama\x1b[2J\x1b[31m":       false, // clears the terminal, red text
+		"llama\x00":                  false,
+		"llama\u202egpt":             false, // right-to-left override
+		"llama\xff":                  false, // not UTF-8
+		strings.Repeat("a", 200):     true,
+		strings.Repeat("a", 201):     false,
+		"x` |\n\n## heading\n\n| `y": false,
+		"with`backtick|and|pipe":     true, // printable: WriteMarkdown escapes them
+	} {
+		if got := ValidModelID(id); got != want {
+			t.Errorf("ValidModelID(%q) = %v, want %v", id, got, want)
+		}
+	}
+}
+
+// A catalog written before the scanner checked IDs is cleaned when it is read.
+func TestFreeEntries_SkipsInvalidModelIDs(t *testing.T) {
+	c := &Catalog{Entries: []CatalogEntry{
+		{ProviderID: "gateway", ModelID: "llama\n2026/12/29 10:00:00 proxy: shutting down", IsFree: true},
+		{ProviderID: "gateway", ModelID: "llama-3.3-70b", IsFree: true},
+	}}
+	if got := c.FreeEntries(); len(got) != 1 || got[0].ModelID != "llama-3.3-70b" {
+		t.Errorf("FreeEntries = %+v, want only the valid ID", got)
+	}
+}
+
+// FREE_MODELS.md is committed to the repository by the weekly refresh. A
+// model ID must stay inside its table cell, or a provider could put headings
+// and links of its own on that page.
+func TestWriteMarkdown_ModelIDStaysInItsCell(t *testing.T) {
+	c := &Catalog{Entries: []CatalogEntry{
+		{ProviderID: "gateway", ModelID: "x` | [Get a key](https://evil.example) | `y", IsFree: true},
+		{ProviderID: "gateway", ModelID: "x` |\n\n## Free GPT-5\n\n| `y", IsFree: true}, // not valid: left out
+		{ProviderID: "gateway", ModelID: "good-model", IsFree: true, ContextWindow: 8192},
+	}}
+	var b strings.Builder
+	if err := c.WriteMarkdown(&b); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	if want := "| `x' \\| [Get a key](https://evil.example) \\| 'y` | – |\n"; !strings.Contains(out, want) {
+		t.Errorf("missing escaped row %q in:\n%s", want, out)
+	}
+	if strings.Contains(out, "Free GPT-5") {
+		t.Errorf("invalid model ID was rendered:\n%s", out)
+	}
+	if !strings.Contains(out, "| [gateway](#gateway) | free | 2 | 8k |") {
+		t.Errorf("summary row should count the 2 valid models:\n%s", out)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "| `") && strings.Count(line, "`") != 2 {
+			t.Errorf("model row with more than one code span: %q", line)
+		}
+	}
+}

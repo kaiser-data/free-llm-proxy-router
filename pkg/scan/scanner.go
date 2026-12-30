@@ -5,9 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/catalog"
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/config"
@@ -62,6 +66,11 @@ func (d *Dispatcher) ScanAll(ctx context.Context, providers []config.ProviderCon
 			continue
 		}
 		entries = dropNonChat(entries)
+		if n := len(entries); n > 0 {
+			if entries = dropInvalidIDs(entries); len(entries) < n {
+				log.Printf("scan: %s lists %d model ID(s) that are empty, oversized or not printable — skipped", p.ID, n-len(entries))
+			}
+		}
 		cat.Entries = append(cat.Entries, entries...)
 		log.Printf("scan: %s → %d entries", p.ID, len(entries))
 	}
@@ -78,6 +87,65 @@ func dropNonChat(entries []catalog.CatalogEntry) []catalog.CatalogEntry {
 		}
 	}
 	return out
+}
+
+// dropInvalidIDs removes entries whose model ID could not be logged or
+// printed as it is (see catalog.ValidModelID). Applied to every scanner.
+func dropInvalidIDs(entries []catalog.CatalogEntry) []catalog.CatalogEntry {
+	out := entries[:0]
+	for _, e := range entries {
+		if catalog.ValidModelID(e.ModelID) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// maxListBytes caps a provider's model list, like maxResponseBytes caps an
+// answer in the proxy. The scan also runs inside the proxy on the scanner
+// machine, where a list that does not end would take the proxy's memory.
+// A var so tests can lower it.
+var maxListBytes int64 = 16 << 20
+
+// readList reads a model-list response of at most maxListBytes.
+func readList(body io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, maxListBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxListBytes {
+		return nil, fmt.Errorf("response exceeds %d MB", maxListBytes>>20)
+	}
+	return data, nil
+}
+
+// errSnippet shortens a provider's error body for an error that goes to the
+// log: one line of at most 200 bytes, printable characters only. A whole
+// HTML error page would flood the log, and a line break or an escape code in
+// it could forge a log line or drive the terminal that shows it.
+func errSnippet(body []byte) string {
+	const limit = 200
+	cut := len(body) > 8*limit
+	if cut {
+		body = body[:8*limit] // plenty to fill the snippet once spaces are collapsed
+	}
+	msg := strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return '?'
+	}, strings.ToValidUTF8(strings.Join(strings.Fields(string(body)), " "), "?"))
+	if len(msg) > limit {
+		end := limit
+		for end > 0 && !utf8.RuneStart(msg[end]) {
+			end-- // do not cut a character in half
+		}
+		msg, cut = msg[:end], true
+	}
+	if cut {
+		msg += "…"
+	}
+	return msg
 }
 
 // scannerFor returns the ProviderScanner for the given provider ID.

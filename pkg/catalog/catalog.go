@@ -4,6 +4,8 @@ package catalog
 import (
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/kaiser-data/free-llm-proxy-router/pkg/models"
 )
@@ -156,14 +158,37 @@ func (c *Catalog) Find(providerID, modelID string) *CatalogEntry {
 // FreeEntries returns the free entries that can answer a chat request.
 // Non-chat models are skipped here too, so a catalog written before a filter
 // existed never routes a chat request to an embedder or a safety classifier.
+// The same goes for model IDs that are not valid (see ValidModelID).
 func (c *Catalog) FreeEntries() []CatalogEntry {
 	var out []CatalogEntry
 	for _, e := range c.Entries {
-		if e.IsFree && IsChatModel(e.ModelID) {
+		if e.IsFree && IsChatModel(e.ModelID) && ValidModelID(e.ModelID) {
 			out = append(out, e)
 		}
 	}
 	return out
+}
+
+// maxModelIDLen bounds a model ID. The longest in the bundled catalog has 50
+// bytes (28 Dec 2026).
+const maxModelIDLen = 200
+
+// ValidModelID reports whether a model ID can be logged, printed and put on
+// FREE_MODELS.md as it is: not empty, not oversized and made of printable
+// characters only. An ID is whatever a provider's model list says. It goes
+// into the log and, through the weekly refresh, into the repository: with a
+// line break it could forge a log line, with escape codes it could drive the
+// terminal that shows the log.
+func ValidModelID(id string) bool {
+	if id == "" || len(id) > maxModelIDLen || !utf8.ValidString(id) {
+		return false
+	}
+	for _, r := range id {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
 }
 
 // KeepUnscanned copies entries from prev for every provider in c.Providers that
