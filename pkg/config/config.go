@@ -110,6 +110,12 @@ type GitSyncConfig struct {
 // FallbackConfig controls retry and fallback behaviour.
 type FallbackConfig struct {
 	MaxAttempts int `mapstructure:"max_attempts"`
+	// MinProviders is how many different providers get a turn before
+	// max_attempts can end a request, so one provider that fails on several
+	// models cannot use up the whole budget. Once max_attempts is spent,
+	// each provider not tried yet gets one model. 0 (default) = off,
+	// max_attempts alone decides.
+	MinProviders int `mapstructure:"min_providers"`
 	// MaxModelsPerProvider bounds how many models of one provider a single
 	// request tries after model-level errors, so a large provider (NVIDIA
 	// NIM, 70+ models) cannot starve later providers. 0 or negative = walk
@@ -277,6 +283,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("catalog.path", filepath.Join(NewConfigDir(), "catalog.json"))
 	v.SetDefault("catalog.max_age_hours", 24)
 	v.SetDefault("fallback.max_attempts", 5)
+	v.SetDefault("fallback.min_providers", 0)
 	v.SetDefault("fallback.max_models_per_provider", 3)
 	v.SetDefault("fallback.cerebras_request_spacing_ms", 100)
 	v.SetDefault("fallback.request_timeout", "90s")
