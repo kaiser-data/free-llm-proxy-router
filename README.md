@@ -271,7 +271,7 @@ Under heavy load with a full cache, the peak stayed at 51 MiB instead of 94, and
 
 On an SD card, `proxy.log_level: "warn"` drops the per-request log lines.
 
-To see which providers and models fail and why, set `proxy.error_log` to a file path. Each failed upstream call becomes one JSON line with time, provider, model, HTTP status, the proxy's reason and the first 500 characters of the error body; the file rotates to `<file>.1` at 5 MB. The body can quote part of your request, so keep the file private (it is created with mode 600). For the same reason the normal log leaves out the text of rejected requests (400, 413, 422 and moderation 403).
+To see which providers and models fail and why, set `proxy.error_log` to a file path. Each failed upstream call becomes one JSON line with time, provider, model, HTTP status, the proxy's reason, the estimated prompt size (`est_prompt_tokens`), whether the request had tools (`had_tools`) and the first 500 characters of the error body; the file rotates to `<file>.1` at 5 MB. The estimate is rough, about four bytes of message text per token, and leaves out images and tool definitions. The body can quote part of your request, so keep the file private (it is created with mode 600). For the same reason the normal log leaves out the text of rejected requests (400, 413, 422 and moderation 403).
 
 ## Pick a strategy
 

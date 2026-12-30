@@ -619,14 +619,14 @@ func (fc *FallbackChain) callOnce(ctx context.Context, callCfg config.ProviderCo
 		if connectFailed(err) {
 			out, reason = outUnreachable, "unreachable — skipping provider"
 		}
-		fc.ErrorLog.record(providerID, modelID, nil, err, reason)
+		fc.ErrorLog.record(providerID, modelID, body, estTokens, nil, err, reason)
 		log.Printf("fallback: %s/%s %s%s", providerID, modelID, reason, upstreamErrSnippet(nil, err))
 		return attemptResult{outcome: out, calls: calls}
 	}
 
 	v := classifyFailure(resp)
 	fc.applyPenalty(providerID, modelID, v)
-	fc.ErrorLog.record(providerID, modelID, resp, err, v.reason)
+	fc.ErrorLog.record(providerID, modelID, body, estTokens, resp, err, v.reason)
 	if resp.StatusCode != http.StatusTooManyRequests {
 		// A 429 is logged by cooldown429 once its cooldown is known.
 		log.Printf("fallback: %s/%s %s%s", providerID, modelID, v.reason, upstreamErrSnippet(resp, err))

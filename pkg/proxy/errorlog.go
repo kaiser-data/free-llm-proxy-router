@@ -29,7 +29,10 @@ type errorRecord struct {
 	Model    string `json:"model"`
 	Status   int    `json:"status,omitempty"` // 0 when the call got no HTTP response
 	Reason   string `json:"reason"`
-	Message  string `json:"message,omitempty"`
+	// Always written, also when 0 or false: lines of older versions lack them.
+	EstPromptTokens int    `json:"est_prompt_tokens"` // message text only, see estimateTokens
+	HadTools        bool   `json:"had_tools"`
+	Message         string `json:"message,omitempty"`
 }
 
 // errorLog appends failed upstream calls to a JSONL file (proxy.error_log).
@@ -68,9 +71,9 @@ func (l *errorLog) open() error {
 	return nil
 }
 
-// record writes one line. Write errors go to the normal log and never fail
-// the request.
-func (l *errorLog) record(providerID, modelID string, resp *Response, callErr error, reason string) {
+// record writes one line about a call that sent body. Write errors go to the
+// normal log and never fail the request.
+func (l *errorLog) record(providerID, modelID string, body map[string]any, estTokens int, resp *Response, callErr error, reason string) {
 	if l == nil {
 		return
 	}
@@ -79,6 +82,9 @@ func (l *errorLog) record(providerID, modelID string, resp *Response, callErr er
 		Provider: providerID,
 		Model:    modelID,
 		Reason:   reason,
+
+		EstPromptTokens: estTokens,
+		HadTools:        hasTools(body),
 	}
 	switch {
 	case callErr != nil:
