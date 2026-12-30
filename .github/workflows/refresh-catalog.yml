@@ -6,6 +6,11 @@ name: Refresh free models
 # --all-providers also scans providers that are off by default; OpenRouter,
 # NVIDIA NIM and Hugging Face list their models without any key.
 #
+# The commit goes straight to main, and a push by this workflow starts no CI
+# run. So the tests run here, on the new list, and a change of more than 10% in
+# the number of free models stops the job. If the new number is right, start the
+# workflow by hand with "accept_jump".
+#
 # Secrets (Settings → Secrets and variables → Actions), all optional:
 #   OPENROUTER_API_KEY GROQ_API_KEY GEMINI_API_KEY
 #   CEREBRAS_API_KEY NVIDIA_API_KEY COHERE_API_KEY HF_API_KEY
@@ -14,6 +19,11 @@ on:
   schedule:
     - cron: "0 6 * * 1" # Mondays 06:00 UTC
   workflow_dispatch:
+    inputs:
+      accept_jump:
+        description: Publish even if the number of free models changed by more than 10%
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -53,6 +63,32 @@ jobs:
 
       - name: Render FREE_MODELS.md
         run: ./bin/free-llm-scan -c configs/config.example.yaml --catalog configs/catalog.json export-md -o FREE_MODELS.md
+
+      - name: Check the number of free models
+        env:
+          ACCEPT_JUMP: ${{ inputs.accept_jump }}
+        run: |
+          count() { grep -o '^\*\*[0-9]* free models' | grep -o '[0-9]*'; }
+          per_provider() { jq -r '.entries[] | select(.tier_type == "free") | .provider_id' | sort | uniq -c | awk '{print $2, $1}'; }
+          old=$(git show HEAD:FREE_MODELS.md | count)
+          new=$(count < FREE_MODELS.md)
+          {
+            echo "Free models: $old before, $new now."
+            echo
+            echo "| Provider | Before | Now |"
+            echo "|---|---:|---:|"
+            join -a1 -a2 -e0 -o 0,1.2,2.2 \
+              <(git show HEAD:configs/catalog.json | per_provider) <(per_provider < configs/catalog.json) \
+              | awk '$2 != $3 {print "| " $1 " | " $2 " | " $3 " |"}'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          diff=$((new > old ? new - old : old - new))
+          if [ $((diff * 100)) -gt $((old * 10)) ] && [ "$ACCEPT_JUMP" != true ]; then
+            echo "::error::The number of free models went from $old to $new, more than 10%. Nothing was published. If this is right, run the workflow by hand with accept_jump."
+            exit 1
+          fi
+
+      - name: Test with the new list
+        run: go test ./... -count=1 -timeout 180s
 
       - name: Commit if the model list changed
         run: |
