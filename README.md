@@ -2,17 +2,16 @@
 
 # free-llm-proxy-router
 
-### Free LLM inference that doesn't run dry.
+### When one free LLM says no, the next one answers.
 
-**One Go binary turns every free LLM tier you have into a single OpenAI-compatible endpoint.**<br>
-**When Groq says 429, your request moves on to Gemini, Cerebras or OpenRouter, and your tool never notices.**
+**One OpenAI-compatible proxy for all your free LLM tiers: Groq, Gemini, OpenRouter, Cerebras, NVIDIA and more.**<br>
+**It finds the free models, moves on when one hits its rate limit, and your tool gets one normal answer.**
 
-**376 free models, found for you** · **fallback across 13 providers** · **runs on a Pi Zero**
+**376 free models** · **13 providers** · **one 9 MB Go binary** · **runs on a Raspberry Pi Zero 2 W**
 
 [![CI](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kaiser-data/free-llm-proxy-router?color=2f7a4b)](https://github.com/kaiser-data/free-llm-proxy-router/releases/latest)
 [![Go](https://img.shields.io/badge/Go-1.25+-00ADD8?logo=go&logoColor=white)](go.mod)
-[![tests](https://img.shields.io/badge/tests-241%20passing-2f7a4b)](.github/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [**Free model list**](FREE_MODELS.md) · [Why this one](#why-this-one) · [What's new](#whats-new) · [Install](#install) · [Small boards](#run-it-on-a-10-board) · [Strategies](#pick-a-strategy) · [How it works](#how-it-works) · [Limits](#honest-limits)
@@ -49,11 +48,11 @@ Other small gateways route to models you list by hand. This one **finds the free
 | **Fallback that reads the error** | A `429` waits out the provider's own reset time, a `404` retires the model for an hour, a bad key tries your next key, an empty reply tries another model. Your tool sees one normal `200` ([full table](#how-it-works)). |
 | **Prebuilt for the boards agents run on** | Pi Zero and Pi 1 (`armv6`), 32-bit Pi OS (`armv7`), RISC-V (`riscv64`), plus arm64, amd64, macOS and Windows, as archives and `.deb`/`.rpm`/`.apk`. One `curl \| sh` picks the right one. |
 | **One 9 MB binary** | Static Go, no runtime, no database. |
-| **About 11 MiB of RAM when idle** | With the full bundled catalog of about 1,150 models loaded. Requests, provider answers and the cache are each capped at 16 MB, so it fits beside an agent on a 512 MB board. |
+| **About 11 MiB of RAM when idle** | With the full bundled catalog of about 1,150 models loaded; 13.7 MiB on a Raspberry Pi Zero 2 W with five providers' keys. Requests, provider answers and the cache are each capped at 16 MB, so it fits beside an agent on a 512 MB board. |
 | **Under 0.5 ms to route a request** | On one Jetson Orin Nano core with a 3000-model catalog, 25× faster than v0.1.8 ([#42](https://github.com/kaiser-data/free-llm-proxy-router/pull/42), [#111](https://github.com/kaiser-data/free-llm-proxy-router/pull/111)). |
 | **A 429 adds under a millisecond** | The next free model answers and your tool sees a normal `200` ([benchmark](#what-failover-costs-you)). |
 | **Official free tiers only** | The API keys providers hand out. No OAuth tricks, no reused consumer sessions, no credit card. |
-| **About 10.8k lines of Go** | Readable in an afternoon. 274 tests, all run under the race detector in CI. |
+| **About 10.8k lines of Go** | Readable in an afternoon. CI runs all tests under the race detector. |
 
 <sub>Measured on v0.1.20 (18 Dec 2026). Binary sizes are the published release assets: 8.3 MB (riscv64) to 9.4 MB (amd64). Idle RAM on `linux/arm64` (Jetson Orin Nano, median of 5 runs, 20 Dec 2026). Routing time on one Jetson Orin Nano core, which is much faster than a Pi Zero. Model counts from the catalog scan of 28 Dec 2026.</sub>
 
@@ -95,7 +94,7 @@ This proxy does that once, locally, for every tool you use.
 
 ## Why not another gateway?
 
-LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great when you want hundreds of providers, paid-key budgets and a web dashboard. Small Go gateways such as [llmhop](https://github.com/mirkolenz/llmhop) and [tiny-llm-gate](https://github.com/nSimonFR/tiny-llm-gate) are great in front of models you run or list yourself; tiny-llm-gate reports an even smaller binary and idle RAM than this one. **This project is the one that brings the free models with it** and routes around their rate limits:
+[FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) is the big one for free tiers: more providers, a dashboard, encrypted keys, images and audio, on Node.js with SQLite. LiteLLM and [OmniRoute](https://github.com/diegosouzapw/OmniRoute) are great when you want hundreds of providers, paid-key budgets and a web dashboard. Small Go gateways such as [llmhop](https://github.com/mirkolenz/llmhop) and [tiny-llm-gate](https://github.com/nSimonFR/tiny-llm-gate) are great in front of models you run or list yourself; tiny-llm-gate reports an even smaller binary and idle RAM than this one. **This project is the small one that brings the free models with it** and routes around their rate limits, without a runtime or a database:
 
 | | free-llm-proxy-router | Full AI gateways |
 |---|---|---|
@@ -476,7 +475,7 @@ configs/            bundled config and the free-model catalog
 ## Development
 
 ```bash
-go test -race ./...    # 274 tests
+go test -race ./...
 go vet ./...
 make build
 ```
