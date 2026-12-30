@@ -1,5 +1,9 @@
 name: Release
 
+# Release notes: put them in docs/releases/<tag>.md, for example
+# docs/releases/v0.1.25.md, before you push the tag. Without that file the
+# release keeps the list of commits.
+
 on:
   push:
     tags: ["v*"]
@@ -48,3 +52,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
+      - name: Add the release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if [ -f "$notes" ]; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"
+          else
+            echo "::warning::$notes is missing, so the release shows the list of commits."
+          fi
