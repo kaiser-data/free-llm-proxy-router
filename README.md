@@ -209,6 +209,13 @@ export OPENAI_API_KEY=unused                      # or your proxy.auth_token
 
 In GUI tools (Continue, Cline, Open WebUI, LibreChat…), add an "OpenAI-compatible" provider with base URL `http://localhost:8080/v1`. `GET /v1/models` lists `auto`, every strategy, your agent profiles and all free models, so they show up in model pickers.
 
+## Built with it
+
+Running this behind an agent, a bot, a home-lab service or a board in a drawer? **Show it.** Open a [showcase issue](https://github.com/kaiser-data/free-llm-proxy-router/issues/new?template=showcase.yml) with what you built, the board or machine it runs on, and which strategy you use. Projects that people share land in this list, and real setups decide what gets built next.
+
+- **[bun-engine](https://github.com/BenediktChlopik/bun-engine)** by [@BenediktChlopik](https://github.com/BenediktChlopik): runs a 35B model with a 256K window on a PC with a 6 GB graphics card. When several agents work in parallel, this proxy joins as the model `freellm`, so the local model and the free tiers share one address. The test with real keys is still to come ([#153](https://github.com/kaiser-data/free-llm-proxy-router/issues/153)).
+- **[ZeroClaw on a Raspberry Pi Zero 2 W](https://github.com/kaiser-data/zeroclaw-pizero-setup)** (our own setup, [story on Medium](https://medium.com/@kaiserdata/my-ai-assistant-fits-in-50-mb-of-ram-1d393bd48cfa)): a personal assistant on Telegram that takes text and voice messages, searches the web, calculates and keeps notes. The [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw) agent and this proxy (strategy `auto`) share one 512 MB board and together used about 50 MiB while chatting. When we made the first provider answer `429`, the agent still had its reply 1.6 s after it started. Voice recordings go from ZeroClaw straight to Groq, not through this proxy. The bot is set up for one user, without shell or file access.<br><sub>Proxy v0.1.21, ZeroClaw 0.9.1, measured from the command line, one run each, 21 Dec 2026. Voice messages: Telegram, 23 Dec 2026.</sub>
+
 ## Run it on a $10 board
 
 Agents now run on a Pi Zero or a Sipeed RISC-V board. They still need a model API, and a single free tier runs dry fast. Run this proxy **on the same board** and the agent gets every free tier you have, with fallback, through one local endpoint on `localhost:8080/v1`.
@@ -480,12 +487,6 @@ make build
 ```
 
 **Next:** ranking only the top candidates instead of the whole catalog · first-token benchmarks on a Pi Zero and a RISC-V board ([how to run them](docs/first-token-timeout.md#on-real-small-boards); results welcome).
-
-## Built with it
-
-Running this behind an agent, a bot, a home-lab service or a board in a drawer? **Show it.** Open a [showcase issue](https://github.com/kaiser-data/free-llm-proxy-router/issues/new?template=showcase.yml) with what you built, the board or machine it runs on, and which strategy you use. Projects that people share land in this list, and real setups decide what gets built next.
-
-- **[ZeroClaw on a Raspberry Pi Zero 2 W](https://github.com/kaiser-data/zeroclaw-pizero-setup)** (our own setup, [story on Medium](https://medium.com/@kaiserdata/my-ai-assistant-fits-in-50-mb-of-ram-1d393bd48cfa)): a personal assistant on Telegram that takes text and voice messages, searches the web, calculates and keeps notes. The [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw) agent and this proxy (strategy `auto`) share one 512 MB board and together used about 50 MiB while chatting. When we made the first provider answer `429`, the agent still had its reply 1.6 s after it started. Voice recordings go from ZeroClaw straight to Groq, not through this proxy. The bot is set up for one user, without shell or file access.<br><sub>Proxy v0.1.21, ZeroClaw 0.9.1, measured from the command line, one run each, 21 Dec 2026. Voice messages: Telegram, 23 Dec 2026.</sub>
 
 ## Contributors
 
