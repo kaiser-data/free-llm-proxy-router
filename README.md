@@ -422,6 +422,7 @@ Or let one machine scan on a schedule and every other machine pull the result: s
 | `POST /v1/chat/completions` | chat, streaming or not, routed through the fallback chain |
 | `GET /v1/models` | `auto`, strategies, agent profiles and every free model |
 | `GET /health` | liveness check |
+| `GET /stats` | JSON counters since start (requests, cache hits, upstream attempts, fallbacks, errors), each provider's success rate and every active cooldown; needs the auth token if one is set |
 
 | Response header | Means |
 |---|---|

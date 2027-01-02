@@ -55,6 +55,9 @@ type FallbackChain struct {
 	Signatures *thoughtSignatureCache
 	// ErrorLog records failed upstream calls (proxy.error_log). Nil is off.
 	ErrorLog *errorLog
+	// Stats counts upstream calls for /stats. Shared from the Server; nil
+	// counts nothing.
+	Stats *stats
 }
 
 // Request is the parsed incoming chat-completions request.
@@ -650,6 +653,7 @@ func (fc *FallbackChain) applyPenalty(providerID, modelID string, v failureVerdi
 }
 
 func (fc *FallbackChain) callProvider(ctx context.Context, cfg config.ProviderConfig, body map[string]any) (*Response, error) {
+	fc.Stats.attempt()
 	// The provider timeout bounds a buffered answer, and a stream only up to
 	// its first content chunk: once tokens flow, a long answer from a slow
 	// model may take longer, and the request deadline bounds it instead.

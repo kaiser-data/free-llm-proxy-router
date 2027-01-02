@@ -222,6 +222,20 @@ func (g *GlobalTracker) CooldownUntil(key string) (time.Time, bool) {
 	return until, ok && until.After(time.Now())
 }
 
+// ActiveCooldowns returns every cooldown that has not ended yet, by key.
+func (g *GlobalTracker) ActiveCooldowns() map[string]time.Time {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	now := time.Now()
+	out := make(map[string]time.Time)
+	for key, until := range g.cooldowns {
+		if until.After(now) {
+			out[key] = until
+		}
+	}
+	return out
+}
+
 // EarliestRecovery returns the earliest time any currently-cooled-down provider will recover.
 // Returns zero time if no cooldowns are active.
 func (g *GlobalTracker) EarliestRecovery() time.Time {
