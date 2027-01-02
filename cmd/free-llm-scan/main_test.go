@@ -103,6 +103,33 @@ func TestBundledCatalogHasOnlyConfiguredProviders(t *testing.T) {
 	}
 }
 
+// A provider moved to "credit" in the config must not stay in the free count
+// of the bundled catalog, as Cerebras did after its free tier had ended.
+func TestBundledCatalogTiersMatchConfig(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cfg, err := config.Load("../../configs/config.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load("../../configs/catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	credit := make(map[string]bool)
+	for _, p := range cfg.Providers {
+		credit[p.ID] = p.TierType == "credit"
+	}
+	wrong := make(map[string]int)
+	for _, e := range cat.Entries {
+		if credit[e.ProviderID] != (e.TierType == "credit") {
+			wrong[e.ProviderID]++
+		}
+	}
+	if len(wrong) > 0 {
+		t.Errorf("catalog.json and config.example.yaml disagree on the tier of: %v", wrong)
+	}
+}
+
 // runUpdate runs `free-llm-scan update` with one provider, alpha, whose model
 // API is handled by h. own and bundled are the catalogs on disk before (nil:
 // no such file). It returns the catalog the command wrote.

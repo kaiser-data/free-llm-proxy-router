@@ -21,8 +21,9 @@
 #   the catalog, before enabling them.
 #   A provider whose api_key_env has no key is skipped at routing time, so enabling one by
 #   mistake is harmless: enabled: true with api_key_env acts as "enabled when the key is
-#   set". Several accounts: add KEY_2 ... KEY_9 to .env and the router uses the next key
-#   on a 429.
+#   set". Several keys for one provider, for example a free and a paid one: add KEY_2 ...
+#   KEY_9 to .env and the router uses the next key on a 429. Don't open extra accounts to
+#   get around a limit: Groq, for example, forbids it.
 
 proxy:
   host: "127.0.0.1"    # Listen address. Use "0.0.0.0" to expose on your network (set auth_token too)
@@ -233,10 +234,13 @@ providers:
     name: "Cerebras"
     base_url: "https://api.cerebras.ai/v1"
     api_key_env: "CEREBRAS_API_KEY"
-    enabled: true
+    enabled: false
     timeout: "15s"
-    # free-llm.com (Aug 2026): the no-card free tier ended. New accounts get a $5 trial credit
-    # (expires after 30 days) and must add a verified payment method.
+    tier_type: "credit"
+    # No free tier any more: new accounts get a $5 trial credit that expires after 30 days, and
+    # must add a payment method first. Checked 2 Jan 2027:
+    # https://inference-docs.cerebras.ai/support/rate-limits
+    # With a key: set enabled: true and run `free-llm-scan update`. After the trial, calls cost money.
     rate_limit_notes: "RPS limits (not RPM). x-ratelimit-reset-tokens is fractional float seconds. Space requests 100ms."
 
   - id: nvidia-nim

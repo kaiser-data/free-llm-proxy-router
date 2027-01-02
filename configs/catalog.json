@@ -802,45 +802,6 @@
       }
     },
     {
-      "provider_id": "cerebras",
-      "model_id": "qwen-3.8-27b",
-      "is_free": true,
-      "tier_type": "free",
-      "context_window": 131072,
-      "discovered_at": "2026-12-28T15:22:30.024723062Z",
-      "last_verified_at": "2026-12-28T15:22:30.024723202Z",
-      "metadata": {
-        "tool_call": true,
-        "vision": true
-      }
-    },
-    {
-      "provider_id": "cerebras",
-      "model_id": "inkling-2-small",
-      "is_free": true,
-      "tier_type": "free",
-      "context_window": 262144,
-      "discovered_at": "2026-12-28T15:22:30.024726438Z",
-      "last_verified_at": "2026-12-28T15:22:30.024726528Z",
-      "metadata": {
-        "tool_call": true,
-        "vision": true
-      }
-    },
-    {
-      "provider_id": "cerebras",
-      "model_id": "gpt-oss-120b",
-      "is_free": true,
-      "tier_type": "free",
-      "context_window": 131072,
-      "discovered_at": "2026-12-28T15:22:30.024728973Z",
-      "last_verified_at": "2026-12-28T15:22:30.024729063Z",
-      "metadata": {
-        "tool_call": true,
-        "vision": false
-      }
-    },
-    {
       "provider_id": "nvidia-nim",
       "model_id": "bigcode/starcoder2-15b",
       "is_free": true,

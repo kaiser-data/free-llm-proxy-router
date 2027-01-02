@@ -4,10 +4,10 @@
 
 ### When one free LLM says no, the next one answers.
 
-**A free LLM router and proxy: one OpenAI-compatible API endpoint for Groq, Gemini, OpenRouter, Cerebras, NVIDIA and more.**<br>
+**A free LLM router and proxy: one OpenAI-compatible API endpoint for Groq, OpenRouter, Gemini, NVIDIA, Hugging Face and more.**<br>
 **It finds the free models, moves on when one hits its rate limit, and your tool gets one normal answer.**
 
-**376 free models** · **13 providers** · **one 9 MB Go binary** · **runs on a Raspberry Pi Zero 2 W**
+**373 free models** · **12 providers** · **one 9 MB Go binary** · **runs on a Raspberry Pi Zero 2 W**
 
 [![CI](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml/badge.svg)](https://github.com/kaiser-data/free-llm-proxy-router/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kaiser-data/free-llm-proxy-router?color=2f7a4b)](https://github.com/kaiser-data/free-llm-proxy-router/releases/latest)
@@ -44,7 +44,7 @@ Other small gateways route to models you list by hand. This one **finds the free
 
 | | |
 |---|---|
-| **376 free models from 13 providers, found for you** | Discovered by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale, no model names to type. |
+| **373 free models from 12 providers, found for you** | Discovered by scanning the providers' own model APIs, [rescanned every week](FREE_MODELS.md). No hand-kept list that goes stale, no model names to type. |
 | **Fallback that reads the error** | A `429` waits out the provider's own reset time, a `404` retires the model for an hour, a bad key tries your next key, an empty reply tries another model. Your tool sees one normal `200` ([full table](#how-it-works)). |
 | **Prebuilt for the boards agents run on** | Pi Zero and Pi 1 (`armv6`), 32-bit Pi OS (`armv7`), RISC-V (`riscv64`), plus arm64, amd64, macOS and Windows, as archives and `.deb`/`.rpm`/`.apk`. One `curl \| sh` picks the right one. |
 | **One 9 MB binary** | Static Go, no runtime, no database. |
@@ -58,7 +58,7 @@ Other small gateways route to models you list by hand. This one **finds the free
 
 ## The idea
 
-Groq, Google AI Studio, Cerebras, OpenRouter and NVIDIA all give away LLM inference on official API keys. Each tier is generous on its own, but small: a few requests per minute, a daily cap, models that disappear without notice. A script or a coding agent that leans on one of them stops working by the afternoon. Wiring all of them together by hand means juggling base URLs, model names, rate-limit headers and cooldowns in every tool.
+Groq, OpenRouter, Google AI Studio, NVIDIA and Hugging Face all give away LLM inference on official API keys. Each tier is generous on its own, but small: a few requests per minute, a daily cap, models that disappear without notice. A script or a coding agent that leans on one of them stops working by the afternoon. Wiring all of them together by hand means juggling base URLs, model names, rate-limit headers and cooldowns in every tool.
 
 This proxy does that once, locally, for every tool you use.
 
@@ -105,7 +105,7 @@ This proxy does that once, locally, for every tool you use.
 | Free-model catalog | discovered from the providers' model APIs, [refreshed weekly](FREE_MODELS.md) | curated lists |
 | Prebuilt for | Linux (amd64, arm64, armv6 for the Pi Zero, armv7, riscv64), macOS, Windows; benchmarked on a Mac, a Jetson Orin Nano and a Pi Zero 2 W so far | servers |
 
-**OpenRouter is not an alternative but one of the providers.** Its free models are in the catalog, and the proxy uses OpenRouter's own `models[]` fallback and its `openrouter/free` router as the last resort. On its own, OpenRouter's free tier is one daily quota. Here it is one of 13 providers, and a 429 from it moves the request on to Groq, Gemini or Cerebras.
+**OpenRouter is not an alternative but one of the providers.** Its free models are in the catalog, and the proxy uses OpenRouter's own `models[]` fallback and its `openrouter/free` router as the last resort. On its own, OpenRouter's free tier is one daily quota. Here it is one of 12 providers, and a 429 from it moves the request on to Groq, Gemini or NVIDIA.
 
 ## What's new
 
@@ -280,7 +280,7 @@ Put a strategy name in the `model` field, or set the default in `config.yaml`:
 |---|---|---|
 | `auto` / `adaptive` | reliability-weighted ranking that adjusts over time | everyday use |
 | `performance` | the largest model available | hard questions |
-| `speed` | fastest providers first (Cerebras, Groq) | chat, autocomplete |
+| `speed` | fastest providers first (Groq) | chat, autocomplete |
 | `volume` | highest daily request limits | batch jobs |
 | `coding` | models with code capability | coding agents |
 | `long_context` | largest context window first (small prompts can rank quality-first, off by default) | long documents |
@@ -325,21 +325,20 @@ Tool support comes from OpenRouter's own model list, or else from models.dev (fi
 
 ## Providers
 
-One key is enough to start, and every extra key adds capacity. The providers that are on by default serve **about 330 free models** (scan of 28 Dec 2026). [`FREE_MODELS.md`](FREE_MODELS.md), refreshed every Monday, has the current count. The providers with a free monthly credit (Vercel AI Gateway, BazaarLink and others) and a few smaller free ones ship disabled. **These providers are on by default and stay idle until their key is set:**
+One key is enough to start, and every extra key adds capacity. Groq and OpenRouter are a good first pair: Groq is fast, OpenRouter has free models from many labs. The providers that are on by default serve **about 330 free models** (scan of 28 Dec 2026). [`FREE_MODELS.md`](FREE_MODELS.md), refreshed every Monday, has the current count. The providers with a free monthly credit (Vercel AI Gateway, BazaarLink and others) and a few smaller free ones ship disabled. **These providers are on by default and stay idle until their key is set:**
 
-| Provider | Free models (scan of 7 Dec 2026) | Key env var | Get a key |
+| Provider | Free models (scan of 28 Dec 2026) | Key env var | Get a key |
 |---|---:|---|---|
-| HuggingFace | 46 | `HF_API_KEY` | [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) |
-| NVIDIA NIM | 23 | `NVIDIA_API_KEY` | [build.nvidia.com](https://build.nvidia.com) |
-| Google AI Studio (Gemini) | 21 | `GEMINI_API_KEY` | [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) |
-| OpenRouter | 13 | `OPENROUTER_API_KEY` | [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) |
-| Groq | 10 | `GROQ_API_KEY` | [console.groq.com/keys](https://console.groq.com/keys) |
-| Cerebras | 2 | `CEREBRAS_API_KEY` | [cloud.cerebras.ai](https://cloud.cerebras.ai) |
+| Groq | 4 | `GROQ_API_KEY` | [console.groq.com/keys](https://console.groq.com/keys) |
+| OpenRouter | 15 | `OPENROUTER_API_KEY` | [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) |
+| Google AI Studio (Gemini) | 27 | `GEMINI_API_KEY` | [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) |
+| Hugging Face | 46 | `HF_API_KEY` | [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) |
+| NVIDIA NIM | 24 | `NVIDIA_API_KEY` | [build.nvidia.com](https://build.nvidia.com) |
 | UnoRouter, LLM7, Api.Airforce, ModelScope, Hetzner | see [list](FREE_MODELS.md) | see [`.env.example`](.env.example) | aggregators and smaller free tiers |
 
-About 25 more providers ship **disabled** in [`configs/config.example.yaml`](configs/config.example.yaml): gateways that also sell paid models, credit-based tiers, keyless endpoints and local servers (Ollama, LM Studio, llama.cpp…). Each has a comment saying why. Mistral is no longer among the free ones: its free plan [does not include API use](https://docs.mistral.ai/admin/billing-usage/usage-limits.md) any more (checked 22 Dec 2026). Review one, then set `enabled: true`. For a gateway that mixes free and paid models, set `discovery.free_markers` (an ID suffix such as `:free`) or `discovery.free_detect_field` / `free_detect_value` (a field such as `isFree`), so that only its free models are cataloged.
+About 25 more providers ship **disabled** in [`configs/config.example.yaml`](configs/config.example.yaml): gateways that also sell paid models, credit-based tiers, keyless endpoints and local servers (Ollama, LM Studio, llama.cpp…). Each has a comment saying why. Mistral is no longer among the free ones: its free plan [does not include API use](https://docs.mistral.ai/admin/billing-usage/usage-limits.md) any more (checked 22 Dec 2026). Neither is Cerebras: new accounts get [$5 of trial credit for 30 days](https://inference-docs.cerebras.ai/support/rate-limits) and need a payment method (checked 2 Jan 2027). Review one, then set `enabled: true`. For a gateway that mixes free and paid models, set `discovery.free_markers` (an ID suffix such as `:free`) or `discovery.free_detect_field` / `free_detect_value` (a field such as `isFree`), so that only its free models are cataloged.
 
-Several keys per provider are pooled automatically: add `GROQ_API_KEY_2`, `GROQ_API_KEY_3`… and on a 429 the proxy retries the same model with the next key. Free tiers change often, so check each provider's own terms.
+Several keys per provider are pooled automatically, for example a free and a paid one: add `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3`… and on a 429 the proxy retries the same model with the next key. Please don't open extra accounts to get around a limit: Groq [forbids it](https://console.groq.com/docs/legal/ai-policy), and at OpenRouter it [changes nothing](https://openrouter.ai/docs/api/reference/limits). A key from another provider helps more. Free tiers change often, so check each provider's own terms.
 
 ## Install
 
