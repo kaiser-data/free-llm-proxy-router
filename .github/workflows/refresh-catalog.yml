@@ -13,7 +13,7 @@ name: Refresh free models
 #
 # Secrets (Settings → Secrets and variables → Actions), all optional:
 #   OPENROUTER_API_KEY GROQ_API_KEY GEMINI_API_KEY
-#   CEREBRAS_API_KEY NVIDIA_API_KEY COHERE_API_KEY HF_API_KEY
+#   NVIDIA_API_KEY COHERE_API_KEY HF_API_KEY
 
 on:
   schedule:
@@ -53,7 +53,6 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
           HF_API_KEY: ${{ secrets.HF_API_KEY }}
